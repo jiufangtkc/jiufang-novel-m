@@ -3,6 +3,24 @@
   Cross-Origin-Embedder-Policy: require-corp
   Cross-Origin-Resource-Policy: same-origin
 
+# WO-145：接收日日寫傳送的路徑鎖定為 /from-daily-write。
+# 只有這三個路徑把全站的隔離標頭拿掉（"!" 是 Cloudflare Pages 的「移除前面規則已加上的標頭」），
+# 這樣 window.open 之後 opener 不會斷，日日寫才能 postMessage。寫作頁（/*）維持原本的隔離。
+/from-daily-write
+  ! Cross-Origin-Opener-Policy
+  ! Cross-Origin-Embedder-Policy
+  ! Cross-Origin-Resource-Policy
+
+/from-daily-write/
+  ! Cross-Origin-Opener-Policy
+  ! Cross-Origin-Embedder-Policy
+  ! Cross-Origin-Resource-Policy
+
+/from-daily-write.html
+  ! Cross-Origin-Opener-Policy
+  ! Cross-Origin-Embedder-Policy
+  ! Cross-Origin-Resource-Policy
+
 /assets/*
   Cross-Origin-Resource-Policy: same-origin
 

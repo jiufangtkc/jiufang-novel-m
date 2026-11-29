@@ -160,6 +160,7 @@ import {
   type BookMetaWritable,
 } from '../db/bookMeta';
 import { generateUuidV4, isPositiveSafeInteger, isValidUuidV4 } from '../db/extensionMeta';
+import { assertDailyWriteDataWritable } from '../db/dailyWriteMeta';
 import { assertTimelineDataWritable, type TimelineRead } from '../db/timelineMeta';
 import { assertTransferDataWritable, TransferDataError, type TransferRead } from '../db/transferMeta';
 import { assertTrashDataWritable, TRASH_FORMAT_REVISION, type TrashRead } from '../db/trashMeta';
@@ -2793,6 +2794,8 @@ export async function verifyBytesForSave(bytes: Uint8Array): Promise<void> {
       assertTimelineDataWritable(db.sql);
       assertTrashDataWritable(db.sql);
       assertChapterVersionDataWritable(db.sql);
+      // WO-145：僅日日寫附加資料真的損壞才擋；newer-revision 唯讀保留、不擋正文。
+      assertDailyWriteDataWritable(db.sql);
       return currentSchemaVersion(db.sql);
     } finally {
       db.close();

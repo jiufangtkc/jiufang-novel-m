@@ -12,6 +12,14 @@ export interface ReleaseNote {
 }
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  // WO-145（暫定，待九方審）
+  {
+    version: '0.12.0',
+    items: [
+      '可以用日日寫的「傳送到九方編輯器M」，把文章一鍵放到「來自日日寫」這本專案，每篇成為一章；你改過書名之後，下次仍會傳到同一本。',
+      '同一篇再傳一次時，沒改過的會略過，有改過的會另存新章，不會覆蓋你已經改過的字。',
+    ],
+  },
   // WO-144（暫定，待九方審）
   {
     version: '0.11.0',
