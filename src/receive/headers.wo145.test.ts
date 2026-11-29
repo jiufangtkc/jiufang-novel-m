@@ -61,17 +61,13 @@ describe('WO-145 標頭與路徑例外', () => {
     ]);
   });
 
-  it('_redirects：接收路徑指到薄頁，且在 /* 後備之前', () => {
+  // 不可在 _redirects 用 200 改寫指到 from-daily-write.html：Cloudflare Pages
+  // 漂亮網址會把 .html 308 轉回無副檔名路徑，與改寫規則形成無限迴圈。
+  it('_redirects：沒有任何指向 from-daily-write.html 的改寫（由靜態檔直接服務）', () => {
     const lines = redirects.split('\n').filter((line) => line.trim() !== '');
-    const receiveIndex = lines.findIndex((line) => line.startsWith('/from-daily-write '));
-    const slashIndex = lines.findIndex((line) => line.startsWith('/from-daily-write/ '));
-    const fallbackIndex = lines.findIndex((line) => line.startsWith('/*'));
-    expect(receiveIndex).toBeGreaterThanOrEqual(0);
-    expect(slashIndex).toBeGreaterThanOrEqual(0);
-    expect(receiveIndex).toBeLessThan(fallbackIndex);
-    expect(slashIndex).toBeLessThan(fallbackIndex);
-    expect(lines[receiveIndex]).toContain('/from-daily-write.html');
-    expect(lines[receiveIndex]).not.toContain('/index.html');
+    expect(lines.some((line) => line.includes('from-daily-write'))).toBe(false);
+    expect(lines.some((line) => line.includes('from-daily-write.html'))).toBe(false);
+    expect(lines).toContain('/*    /index.html   200');
   });
 });
 
