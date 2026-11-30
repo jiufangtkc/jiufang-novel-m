@@ -20,6 +20,12 @@ import {
   type ChapterVersionRead,
 } from './chapterVersionMeta';
 import type { ManuscriptVersion } from '../domain/manuscriptVersions';
+import {
+  readDailyWriteData,
+  writeDailyWriteData,
+  type DailyWriteRead,
+  type DailyWriteWritable,
+} from './dailyWriteMeta';
 
 const PROGRESS = new Set<string>(['Draft', '1st Edit', '2nd Edit', 'Final', 'Discarded']);
 
@@ -149,6 +155,8 @@ export interface LoadedFile {
   trash: TrashRead;
   /** WO-140：稿子內附加表的稿子版本（只讀，不建表）。 */
   chapterVersions: ChapterVersionRead;
+  /** WO-145：稿子內附加表的「來自日日寫」來源標記與已收篇章（只讀，不建表）。 */
+  dailyWrite: DailyWriteRead;
 }
 
 type ChapterNodeWithRaw = ChapterNode & {
@@ -506,6 +514,7 @@ export function readFileProject(sql: Sql): LoadedFile {
     bookMeta: readBookMeta(sql),
     trash: readTrashData(sql),
     chapterVersions: readChapterVersionData(sql),
+    dailyWrite: readDailyWriteData(sql),
   };
 }
 
@@ -1039,6 +1048,8 @@ export function writeFileProject(
   trashItems?: readonly TrashItem[],
   /** WO-140：稿子版本；未傳入或 absent 且為空陣列時零寫入，完全不碰 jiufangm_chapter_version_*。 */
   chapterVersions?: readonly ManuscriptVersion[],
+  /** WO-145：「來自日日寫」來源標記與已收篇章；未傳入時維持 P0-4 零寫入，完全不碰 jiufangm_daily_write_*。 */
+  dailyWrite?: DailyWriteWritable,
 ): void {
   const fkRow = sql.select('PRAGMA foreign_keys')[0];
   const prevForeignKeys = fkRow && Number(fkRow.foreign_keys) ? 1 : 0;
@@ -1062,6 +1073,8 @@ export function writeFileProject(
     if (trashItems !== undefined) writeTrashData(sql, trashItems);
     // WO-140：未傳 chapterVersions 時維持 P0-4 零寫入；傳入時於同一筆交易寫入並讀回核對。
     if (chapterVersions !== undefined) writeChapterVersionData(sql, chapterVersions);
+    // WO-145：未傳 dailyWrite 時零寫入；傳入時於同一筆交易懶建立、寫入並讀回核對。
+    if (dailyWrite) writeDailyWriteData(sql, dailyWrite);
     sql.exec('COMMIT');
   } catch (error) {
     try {

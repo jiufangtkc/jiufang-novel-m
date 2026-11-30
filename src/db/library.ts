@@ -12,6 +12,8 @@ import type { TransferEvent, TransferRead } from './transferMeta';
 import type { TrashRead } from './trashMeta';
 import type { TrashItem } from '../domain/trash';
 import type { ChapterVersionRead } from './chapterVersionMeta';
+import type { DailyWriteRead, DailyWriteWritable } from './dailyWriteMeta';
+import { reconcileDailyWriteOnSave } from './dailyWriteReconcile';
 import type { ManuscriptVersion } from '../domain/manuscriptVersions';
 import {
   browserDeliveryEnv,
@@ -28,6 +30,24 @@ export type { StoredBook };
 const inflightPuts = new Map<string, Set<Promise<unknown>>>();
 /** WO-135：每本稿寫入佇列尾端，確保同一本稿的讀取-改寫-寫入依序執行，且失敗不鎖死後續寫入。 */
 const bookWriteTails = new Map<string, Promise<void>>();
+
+/**
+ * WO-145 返工：這個分頁「看過」的各稿章 id（載入或自己存檔時的目錄）。
+ * 存檔時用來分辨「作家在本分頁刪的章」與「別的分頁剛從日日寫收下、本分頁還不知道的章」。
+ */
+const tabKnownChapterIds = new Map<string, Set<string>>();
+
+function noteKnownChapters(key: string, tree: ImportedBook['tree']): void {
+  const ids = new Set<string>();
+  const walk = (nodes: ImportedBook['tree']) => {
+    for (const node of nodes) {
+      ids.add(node.id);
+      if (node.children?.length) walk(node.children);
+    }
+  };
+  walk(tree);
+  tabKnownChapterIds.set(key, ids);
+}
 
 async function serializeBookWrite<T>(key: string, task: () => Promise<T>): Promise<T> {
   const previous = bookWriteTails.get(key);
@@ -123,6 +143,8 @@ export interface ImportedBook {
   trash?: TrashRead;
   /** WO-140：檔內附加表的稿子版本讀取結果。 */
   chapterVersions?: ChapterVersionRead;
+  /** WO-145：檔內附加表的「來自日日寫」來源標記讀取結果。 */
+  dailyWrite?: DailyWriteRead;
   /** WO-137：此稿件在記憶體／中繼層的有效固定身分證（舊檔未存前先於記憶體／.json 暫配）。 */
   bookUuid?: string;
   bookCreatedAtMs?: number;
@@ -224,8 +246,10 @@ export async function loadStoredBooks(now = new Date()): Promise<ImportedBook[]>
         bookMeta: loaded.bookMeta,
         trash: loaded.trash,
         chapterVersions: loaded.chapterVersions,
+        dailyWrite: loaded.dailyWrite,
         ...identity,
       });
+      noteKnownChapters(item.key, loaded.tree);
     } catch {
       // 單本暫存讀壞時略過，避免拖垮其餘已存稿件載入。
     } finally {
@@ -279,6 +303,7 @@ export async function readBookBytes(
       bookMeta: loaded.bookMeta,
       trash: loaded.trash,
       chapterVersions: loaded.chapterVersions,
+      dailyWrite: loaded.dailyWrite,
       ...identity,
     };
   } finally {
@@ -323,13 +348,23 @@ export async function writeBookBytes(
   bookMeta?: BookMetaWritable,
   trashItems?: readonly TrashItem[],
   chapterVersions?: readonly ManuscriptVersion[],
+  dailyWrite?: DailyWriteWritable,
+  /** WO-145 返工：本分頁看過的章 id；有傳時，別的分頁剛從日日寫追加的章不會被舊目錄刪掉。 */
+  knownChapterIds?: ReadonlySet<string>,
 ): Promise<Uint8Array> {
   const db = await openMemoryDb(base ?? new Uint8Array());
   try {
+    let writeTree = tree;
+    let writeDailyWrite = dailyWrite;
+    if (!dailyWrite) {
+      const reconciled = reconcileDailyWriteOnSave(db.sql, tree, knownChapterIds);
+      writeTree = reconciled.tree;
+      writeDailyWrite = reconciled.dailyWrite;
+    }
     writeFileProject(
       db.sql,
       info,
-      tree,
+      writeTree,
       cards,
       logs,
       importEvents,
@@ -337,6 +372,7 @@ export async function writeBookBytes(
       bookMeta,
       trashItems,
       chapterVersions,
+      writeDailyWrite,
     );
     return db.exportBytes();
   } finally {
@@ -359,6 +395,7 @@ export async function saveBookBytes(
   bookMeta?: BookMetaWritable,
   trashItems?: readonly TrashItem[],
   chapterVersions?: readonly ManuscriptVersion[],
+  dailyWrite?: DailyWriteWritable,
 ): Promise<Uint8Array> {
   return serializeBookWrite(key, async () => {
     const existing = await getBook(key);
@@ -373,6 +410,8 @@ export async function saveBookBytes(
       bookMeta,
       trashItems,
       chapterVersions,
+      dailyWrite,
+      tabKnownChapterIds.get(key),
     );
     if (!persist) return exported;
     const mark: StoredBookMark = bookkeeping ?? {
@@ -413,6 +452,8 @@ export async function saveBookBytes(
           ? { bookMetaPersisted: existing.bookMetaPersisted }
           : {}),
     });
+    // 只記「本分頁自己的目錄」；補回的別分頁章不算本分頁看過，之後仍受保護。
+    noteKnownChapters(key, tree);
     return exported;
   });
 }

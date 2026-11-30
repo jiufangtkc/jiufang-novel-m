@@ -1,23 +1,50 @@
 import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { VitePWA } from 'vite-plugin-pwa';
 
 /** App 版本號碼的唯一來源是 package.json，建置時帶入（WO-108）。 */
 const APP_VERSION: string = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version;
 
-/** COEP 需要子資源帶 CORP，否則 sqlite wasm 在 WebKit 會被擋。 */
-function crossOriginResourcePolicyForWasm() {
+/**
+ * WO-145：接收日日寫傳送的路徑鎖定為 /from-daily-write（含結尾斜線與實際靜態檔 .html）。
+ * 只有這條路徑不送 COOP／COEP／CORP，opener 才不會斷、日日寫才能 postMessage；其餘（寫作頁）維持全站隔離。
+ * 接收頁實際檔案是專案根目錄的 from-daily-write.html（Vite 多頁入口）。
+ */
+const RECEIVE_PATH_PATTERN = /^\/from-daily-write(?:\.html|\/)?$/;
+
+function pathnameOf(url: string | undefined): string {
+  const raw = url ?? '/';
+  const cut = raw.search(/[?#]/);
+  return cut === -1 ? raw : raw.slice(0, cut);
+}
+
+/**
+ * 開發與預覽伺服器的標頭與接收路徑處理：
+ * 1. 接收路徑改指到 from-daily-write.html（不然會被 SPA 後備回成帶全站 COOP 的 index.html）。
+ * 2. 非接收路徑才加 COOP／COEP；CORP 給 sqlite wasm 用（COEP 需要子資源帶 CORP，否則 WebKit 會擋）。
+ */
+function crossOriginIsolationExceptReceivePath() {
   const middleware = (
-    _req: { url?: string },
+    req: { url?: string },
     res: { setHeader: (name: string, value: string) => void },
     next: () => void,
   ) => {
+    const pathname = pathnameOf(req.url);
+    if (RECEIVE_PATH_PATTERN.test(pathname)) {
+      const query = (req.url ?? '').slice(pathname.length);
+      req.url = `/from-daily-write.html${query}`;
+      next();
+      return;
+    }
+    res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+    res.setHeader('Cross-Origin-Embedder-Policy', 'require-corp');
     res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
     next();
   };
   return {
-    name: 'cross-origin-resource-policy-wasm',
+    name: 'cross-origin-isolation-except-receive-path',
     configureServer(server) {
       server.middlewares.use(middleware);
     },
@@ -81,7 +108,7 @@ export default defineConfig({
     __APP_VERSION__: JSON.stringify(APP_VERSION),
   },
   plugins: [
-    crossOriginResourcePolicyForWasm(),
+    crossOriginIsolationExceptReceivePath(),
     react(),
     themeManifests(),
     VitePWA({
@@ -92,9 +119,16 @@ export default defineConfig({
         // 字型小塊也放進預先快取。否則第一次打開時，字型往往在服務程式接手之前就下載完，
         // 斷網後重新載入寫作畫面會退回系統字型。
         globPatterns: ['**/*.{js,css,html,svg,png,ico,webmanifest,txt,woff2,wasm}'],
+        globIgnores: ['from-daily-write.html'],
         maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
+        // WO-145 返工：新版 Service Worker 裝好就立刻接手所有已開啟的頁面，
+        // 讓已安裝 0.11.0 的使用者更新後，接收路徑盡快走新版的 denylist（走網路取薄接收頁）。
+        skipWaiting: true,
+        clientsClaim: true,
+        cleanupOutdatedCaches: true,
         navigateFallback: '/index.html',
-        navigateFallbackDenylist: [/^\/fonts\//],
+        // WO-145：接收路徑不能被回成帶全站 COOP 的 index.html；接收頁也不進預先快取，一律走網路。
+        navigateFallbackDenylist: [/^\/fonts\//, /^\/from-daily-write(?:\.html|\/)?(?:[?#].*)?$/],
         runtimeCaching: [
           {
             urlPattern: /\/fonts\/iansui\/.*\.woff2$/,
@@ -116,16 +150,20 @@ export default defineConfig({
     environment: 'node',
     include: ['src/**/*.test.ts'],
   },
-  server: {
-    headers: {
-      'Cross-Origin-Opener-Policy': 'same-origin',
-      'Cross-Origin-Embedder-Policy': 'require-corp',
+  build: {
+    rollupOptions: {
+      // WO-145：薄接收頁是獨立入口，不載入主 App、sql.js 或 wasm。
+      input: {
+        main: fileURLToPath(new URL('./index.html', import.meta.url)),
+        'from-daily-write': fileURLToPath(new URL('./from-daily-write.html', import.meta.url)),
+      },
     },
   },
+  // COOP／COEP 由上面的中介層送出（接收路徑除外），不再寫成 server／preview 的全站固定標頭。
+  // dev 維持預設 5173，不是日日寫對接網址。
   preview: {
-    headers: {
-      'Cross-Origin-Opener-Policy': 'same-origin',
-      'Cross-Origin-Embedder-Policy': 'require-corp',
-    },
+    // WO-145：本機對接約定的位址就是 http://localhost:4173 與 http://127.0.0.1:4173。
+    port: 4173,
+    strictPort: true,
   },
 });
