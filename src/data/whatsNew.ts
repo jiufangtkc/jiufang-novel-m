@@ -12,6 +12,14 @@ export interface ReleaseNote {
 }
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  // WO-146（暫定，待九方審）
+  {
+    version: '0.13.0',
+    items: [
+      '寫作時打出資料集卡片的名稱開頭，旁邊會出現提示，點一下就補上完整名稱；不想要時按一次復原就回到原樣。',
+      '游標停在完整的卡片名稱上時，可以點「看這張卡」，直接打開那張資料卡。',
+    ],
+  },
   // WO-147（暫定，待九方審）
   {
     version: '0.12.1',
