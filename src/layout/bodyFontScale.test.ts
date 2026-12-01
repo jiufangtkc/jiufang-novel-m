@@ -138,7 +138,8 @@ describe('WO-96：改字級後游標那一行留在原來的高度', () => {
   });
 
   it('游標量測會複製字級，字變大之後用新的字級重量', () => {
-    const caret = readFileSync(new URL('../editor/caret.ts', import.meta.url), 'utf8');
+    // WO-147：游標量測（鏡像複製樣式）搬到 caretLayout.ts。
+    const caret = readFileSync(new URL('../editor/caretLayout.ts', import.meta.url), 'utf8');
     expect(caret).toContain("'fontSize'");
   });
 });

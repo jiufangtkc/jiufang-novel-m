@@ -1,3 +1,7 @@
+import { measureCaret } from './caretLayout';
+
+export { measureCaret };
+
 /** 算出要再捲多少，游標那一行才會落在可視範圍裡，不被鍵盤或邊緣擋住。 */
 export function scrollDeltaToReveal(
   caretTop: number,
@@ -14,53 +18,58 @@ export function scrollDeltaToReveal(
   return 0;
 }
 
-export function measureCaret(textarea: HTMLTextAreaElement): { top: number; height: number } | null {
-  const start = textarea.selectionStart;
-  const end = textarea.selectionEnd;
-  if (start === null || end === null) return null;
-  const style = getComputedStyle(textarea);
-  const mirror = document.createElement('div');
-  const fields = [
-    'boxSizing',
-    'width',
-    'fontFamily',
-    'fontSize',
-    'fontWeight',
-    'fontStyle',
-    'letterSpacing',
-    'lineHeight',
-    'paddingTop',
-    'paddingRight',
-    'paddingBottom',
-    'paddingLeft',
-    'borderTopWidth',
-    'borderRightWidth',
-    'borderBottomWidth',
-    'borderLeftWidth',
-  ] as const;
-  mirror.style.position = 'absolute';
-  mirror.style.visibility = 'hidden';
-  mirror.style.left = '-9999px';
-  mirror.style.top = '0';
-  mirror.style.whiteSpace = 'pre-wrap';
-  mirror.style.overflowWrap = 'break-word';
-  mirror.style.overflow = 'hidden';
-  for (const field of fields) {
-    mirror.style[field] = style[field];
-  }
-  mirror.textContent = textarea.value.slice(0, start);
-  const marker = document.createElement('span');
-  marker.textContent = textarea.value.slice(start, end) || '\u200b';
-  mirror.appendChild(marker);
-  document.body.appendChild(mirror);
-  const top = marker.offsetTop;
-  const height = marker.offsetHeight || Number.parseFloat(style.lineHeight) || 28;
-  mirror.remove();
-  return { top, height };
+/**
+ * WO-147 H1\uff1a\u6392\u7a0b\u5f0f\u6372\u5230\u6e38\u6a19\u3002
+ * - \u540c\u4e00\u500b\u756b\u9762\u66f4\u65b0\uff08requestAnimationFrame\uff09\u6700\u591a\u91cf\u4e00\u6b21\u3002
+ * - 'input'\uff08\u6253\u5b57\u3001\u9078\u5b57\u5b8c\u6210\uff09\uff1a\u96fb\u8166\uff08\u7cbe\u7d30\u6307\u6a19\uff09\u4ea4\u7d66\u700f\u89bd\u5668\u81ea\u5df1\u6372\uff0c\u4e0d\u91cf\uff1b\u624b\u6a5f\u53ea\u6709\u6b63\u6587\u805a\u7126\u4e14\u9375\u76e4\u958b\u8457\u624d\u91cf\u3002
+ * - 'viewport'\uff08visualViewport \u7e2e\u653e\u3001\u6372\u52d5\uff09\uff1a\u689d\u4ef6\u540c input\uff0c\u4f46\u53ea\u5728\u9375\u76e4\u958b\u8457\u6642\u91cf\u3002
+ * - 'select'\uff08\u653e\u958b\u6309\u9375\u3001\u9ede\u64ca\uff09\uff1a\u53ea\u6709\u9078\u53d6\u7bc4\u570d\u6216\u5b57\u6578\u771f\u7684\u8b8a\u4e86\u624d\u91cf\uff0c\u518d\u52a0\u4e0a input \u7684\u689d\u4ef6\u3002
+ * - 'force'\uff08\u8cbc\u4e0a\u3001\u63d2\u5165\u7b26\u865f\u3001\u6574\u7ae0\u63db\u5b57\u7b49\u7a0b\u5f0f\u6539\u5b57\uff09\uff1a\u700f\u89bd\u5668\u4e0d\u6703\u81ea\u5df1\u6372\uff0c\u4e00\u5f8b\u91cf\u3002
+ */
+export type RevealReason = 'input' | 'viewport' | 'select' | 'force';
+
+export function keyboardMayCoverCaret(textarea: HTMLTextAreaElement): boolean {
+  if (typeof window === 'undefined') return false;
+  if (window.matchMedia?.('(pointer: fine)').matches) return false;
+  if (document.activeElement !== textarea) return false;
+  const root = document.documentElement;
+  if (root.classList.contains('keyboard-open') || root.classList.contains('landscape-writing')) return true;
+  const visual = window.visualViewport;
+  return Boolean(visual && window.innerHeight - visual.height > 80);
 }
 
-export function revealCaret(textarea: HTMLTextAreaElement): void {
-  const measured = measureCaret(textarea);
+export function createRevealScheduler(textarea: HTMLTextAreaElement, canReveal: () => boolean = () => true) {
+  let frame = 0;
+  let force = false;
+  let lastSelection = '';
+  const selectionKey = () => `${textarea.selectionStart}:${textarea.selectionEnd}:${textarea.value.length}`;
+  const run = () => {
+    frame = 0;
+    const mustReveal = force;
+    force = false;
+    if (!canReveal()) return;
+    if (!mustReveal && !keyboardMayCoverCaret(textarea)) return;
+    lastSelection = selectionKey();
+    revealCaret(textarea, { deferLarge: true });
+  };
+  return {
+    request(reason: RevealReason) {
+      if (reason === 'select' && selectionKey() === lastSelection) return;
+      if (reason === 'force') force = true;
+      else if (!keyboardMayCoverCaret(textarea)) return;
+      if (frame) return;
+      frame = requestAnimationFrame(run);
+    },
+    cancel() {
+      if (frame) cancelAnimationFrame(frame);
+      frame = 0;
+      force = false;
+    },
+  };
+}
+
+export function revealCaret(textarea: HTMLTextAreaElement, options?: { deferLarge?: boolean }): void {
+  const measured = measureCaret(textarea, options);
   if (!measured) return;
   const delta = scrollDeltaToReveal(
     measured.top,

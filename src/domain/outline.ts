@@ -120,6 +120,25 @@ export function saveProjects(store: KeyValueStore, projects: readonly DemoProjec
   store.setItem(OUTLINE_STORAGE_KEY, JSON.stringify(projects));
 }
 
+/** WO-147 M2：每一本稿子上次轉成文字的結果。稿子物件沒換（沒改）就沿用，不重轉。 */
+const projectJsonCache = new WeakMap<object, string>();
+
+/**
+ * WO-147 M2：只把「有改的那一本」重新轉成文字，其餘沿用上次的結果再接起來。
+ * 輸出與 saveProjects（JSON.stringify(projects)）逐字相同，存檔格式不變。
+ */
+export function saveProjectsChanged(store: KeyValueStore, projects: readonly DemoProject[]): void {
+  const parts = projects.map((project) => {
+    let json = projectJsonCache.get(project);
+    if (json === undefined) {
+      json = JSON.stringify(project);
+      projectJsonCache.set(project, json);
+    }
+    return json;
+  });
+  store.setItem(OUTLINE_STORAGE_KEY, `[${parts.join(',')}]`);
+}
+
 /**
  * 讀回本機稿子清單。沒有存過、或內容壞掉時回傳 null；
  * WO-95：存的是空陣列就回傳空陣列，代表「已經沒有稿子」，不再當成要放範例。

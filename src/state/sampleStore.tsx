@@ -280,8 +280,17 @@ import {
   loadProjects,
   normalizeLoadedProject,
   saveProjects,
+  saveProjectsChanged,
   type KeyValueStore,
 } from '../domain/outline';
+import { setStashFlusher } from './stashFlush';
+import {
+  clearCoveredDrafts,
+  currentDraftSeq,
+  loadPendingDrafts,
+  recoverDraftsIntoTree,
+  rememberPendingDraft,
+} from '../editor/pendingDrafts';
 import {
   fingerprintBytes,
   loadDeviceSaveRecord,
@@ -2925,7 +2934,7 @@ async function snapshotManuscript(
   state: SampleState,
   project: DemoProject,
   persist = true,
-  options?: { includeBookMeta?: boolean; overrideBookMeta?: BookMetaWritable },
+  options?: { includeBookMeta?: boolean; overrideBookMeta?: BookMetaWritable; inPlace?: boolean },
 ): Promise<{ key: string; bytes: Uint8Array }> {
   const { key, info, cards, logs, importEvents, exportEvents, bookMeta, trashItems, chapterVersions } =
     manuscriptSnapshotParts(state, project, options);
@@ -2953,6 +2962,8 @@ async function snapshotManuscript(
     bookMeta,
     trashItems,
     chapterVersions,
+    undefined,
+    options?.inPlace ? { inPlace: true } : undefined,
   );
   return { key, bytes };
 }
@@ -4338,7 +4349,8 @@ export function persistLocalAutoStash(input: {
 }): boolean {
   const active = input.projects.find((project) => project.id === input.activeProjectId);
   try {
-    saveProjects(
+    // WO-147 M2：只重新轉有改的那一本，其餘沿用；寫出的內容與原本逐字相同。
+    saveProjectsChanged(
       input.store,
       input.projects.filter((project) => project.origin !== 'file' && !isBookRemoved(project.id)),
     );
@@ -4483,6 +4495,8 @@ export async function persistFileBookStash(input: {
   nowMs?: number;
   coordinator?: FileBookStashCoordinator;
   generation?: number;
+  /** WO-147：離開頁面這一次要在原處寫完，不丟背景執行緒。 */
+  inPlace?: boolean;
 }): Promise<boolean> {
   const { state, project, extra } = input;
   const dbKey = project.dbKey;
@@ -4490,7 +4504,17 @@ export async function persistFileBookStash(input: {
   const coordinator = input.coordinator ?? defaultFileBookStashCoordinator;
   const contentRev = state.contentRevById?.[project.id] ?? 0;
   const generation = input.generation ?? coordinator.nextGeneration(dbKey);
-  const save = input.saveBytes ?? saveBookBytes;
+  // 這次寫入用的狀態是「現在」取的；之後才留下的離章副本不屬於它，成功後只清序號不超過這個值的副本。
+  const draftSeqAtStart = currentDraftSeq();
+  const baseSave = input.saveBytes ?? saveBookBytes;
+  const save: typeof saveBookBytes = input.inPlace
+    ? (((...args: unknown[]) => {
+        const padded = [...args];
+        padded[14] = undefined;
+        padded[15] = { inPlace: true };
+        return (baseSave as unknown as (...rest: unknown[]) => ReturnType<typeof saveBookBytes>)(...padded);
+      }) as unknown as typeof saveBookBytes)
+    : baseSave;
   return coordinator.enqueue(
     dbKey,
     { contentRev, generation },
@@ -4525,6 +4549,14 @@ export async function persistFileBookStash(input: {
           chapterVersions,
         );
         coordinator.markPersisted(dbKey, contentRev, generation);
+        // 整本寫入成功、且寫入的內容已涵蓋離章副本，才清掉副本；失敗（上面 catch）就保留。
+        if (typeof localStorage !== 'undefined') {
+          try {
+            clearCoveredDrafts(localStorage, project.id, draftSeqAtStart);
+          } catch {
+            // 清不掉就留著，下次成功寫入再清；重開時套回相同文字不會有害。
+          }
+        }
         input.dispatch({ type: 'record-auto-save', projectId: project.id, atMs: input.nowMs ?? Date.now() });
         input.onStashResult(project.id, true, false);
         return true;
@@ -4537,9 +4569,38 @@ export async function persistFileBookStash(input: {
   );
 }
 
+/** WO-147 M2：本裝置新建稿的暫存，停頓這麼久（毫秒）才寫一次。 */
+export const LOCAL_STASH_DEBOUNCE_MS = 800;
+
+/** WO-147 M1：全書正文超過這個字元數就算大書（十萬字章加幾章就會超過）。 */
+export const FILE_STASH_LARGE_BOOK_CHARS = 150_000;
+/** 大書停筆後再等這麼久才暫存。 */
+export const FILE_STASH_LARGE_DELAY_MS = 1500;
+/** 大書連續打字時，最久隔這麼久一定暫存一次。 */
+export const FILE_STASH_LARGE_MAX_WAIT_MS = 5000;
+
+/** 全書正文總長度是否達到大書門檻（只加字串長度，不掃內容）。 */
+export function isLargeBook(nodes: readonly ChapterNode[]): boolean {
+  let total = 0;
+  const walk = (list: readonly ChapterNode[]): boolean => {
+    for (const node of list) {
+      total += node.content?.length ?? 0;
+      if (total >= FILE_STASH_LARGE_BOOK_CHARS) return true;
+      if (node.children?.length && walk(node.children)) return true;
+    }
+    return false;
+  };
+  return walk(nodes);
+}
+
 export interface FileBookAutoStashController {
   sync: (state: SampleState) => void;
   dispose: () => void;
+  /**
+   * WO-147：切章、回目錄時當場把目前這本檔案稿尚未落盤的內容送出（不等計時）。
+   * 這本稿已經送出過同一份內容就不重複寫。
+   */
+  flushNow: (options?: { inPlace?: boolean }) => void;
 }
 
 /**
@@ -4556,21 +4617,42 @@ export function createFileBookAutoStashController(input: {
   setTimer?: (fn: () => void, ms: number) => number;
   clearTimer?: (id: number) => void;
   delayMs?: number;
+  /** WO-147 M1：大書停筆後多等多久才暫存（毫秒）。 */
+  largeDelayMs?: number;
+  /** WO-147 M1：大書連續更新時，最久隔多久一定要暫存一次（毫秒）。 */
+  largeMaxWaitMs?: number;
+  /** 現在時間（毫秒），測試可注入。 */
+  now?: () => number;
 }): FileBookAutoStashController {
   const setTimer = input.setTimer ?? ((fn: () => void, ms: number) => globalThis.setTimeout(fn, ms) as unknown as number);
   const clearTimer = input.clearTimer ?? ((id: number) => globalThis.clearTimeout(id));
   const delayMs = input.delayMs ?? 250;
+  const largeDelayMs = input.largeDelayMs ?? FILE_STASH_LARGE_DELAY_MS;
+  const largeMaxWaitMs = input.largeMaxWaitMs ?? FILE_STASH_LARGE_MAX_WAIT_MS;
+  const now = input.now ?? (() => Date.now());
   const persistFn = input.persist ?? persistFileBookStash;
-  let pending: { projectId: string; dbKey: string; timerId: number; generation: number } | null = null;
+  let pending: {
+    projectId: string;
+    dbKey: string;
+    timerId: number;
+    generation: number;
+    /** 這一輪連續更新從什麼時候開始等（大書的最久等待用）。 */
+    firstAt: number;
+  } | null = null;
 
-  const flushLatest = (projectId: string, dbKey: string, generation: number) => {
+  /** 每本稿子最近一次送出暫存時的稿子物件；沒變就不必再送。 */
+  const lastQueued = new Map<string, DemoProject>();
+
+  const flushLatest = (projectId: string, dbKey: string, generation: number, inPlace = false) => {
     if (isBookRemoved(projectId) || isBookRemoved(dbKey)) return;
     const latest = input.getLatestState();
     const project = latest.projects.find((item) => item.id === projectId);
     if (!project || project.origin !== 'file' || project.dbKey !== dbKey) return;
     const extra = latest.fileExtras[dbKey];
     if (!extra) return;
+    lastQueued.set(dbKey, project);
     void persistFn({
+      ...(inPlace ? { inPlace: true } : {}),
       state: latest,
       project,
       extra,
@@ -4605,23 +4687,29 @@ export function createFileBookAutoStashController(input: {
       }
 
       const dbKey = valid.dbKey!;
+      let firstAt = now();
       if (pending) {
         clearTimer(pending.timerId);
         const prev = pending;
         pending = null;
         if (prev.projectId !== valid.id || prev.dbKey !== dbKey) {
           flushLatest(prev.projectId, prev.dbKey, prev.generation);
+        } else {
+          firstAt = prev.firstAt;
         }
       }
 
+      // WO-147 M1：大書停筆後多等一下才暫存；連續打字時最久隔 largeMaxWaitMs 也要存一次。
+      const large = isLargeBook(valid.nodes);
+      const wait = large ? Math.max(0, Math.min(largeDelayMs, firstAt + largeMaxWaitMs - now())) : delayMs;
       const generation = input.coordinator.nextGeneration(dbKey);
       const timerId = setTimer(() => {
         if (!pending || pending.timerId !== timerId) return;
         const target = pending;
         pending = null;
         flushLatest(target.projectId, target.dbKey, target.generation);
-      }, delayMs);
-      pending = { projectId: valid.id, dbKey, timerId, generation };
+      }, wait);
+      pending = { projectId: valid.id, dbKey, timerId, generation, firstAt };
     },
     dispose() {
       if (!pending) return;
@@ -4629,6 +4717,21 @@ export function createFileBookAutoStashController(input: {
       const prev = pending;
       pending = null;
       flushLatest(prev.projectId, prev.dbKey, prev.generation);
+    },
+    flushNow(options) {
+      const latest = input.getLatestState();
+      const active = latest.projects.find((item) => item.id === latest.activeProjectId);
+      if (!active || active.origin !== 'file' || !active.dbKey || !latest.fileExtras[active.dbKey]) return;
+      const dbKey = active.dbKey;
+      if (pending && pending.dbKey === dbKey && pending.projectId === active.id) {
+        clearTimer(pending.timerId);
+        const prev = pending;
+        pending = null;
+        flushLatest(prev.projectId, prev.dbKey, prev.generation, options?.inPlace);
+        return;
+      }
+      if (lastQueued.get(dbKey) === active) return;
+      flushLatest(active.id, dbKey, input.coordinator.nextGeneration(dbKey), options?.inPlace);
     },
   };
 }
@@ -4968,15 +5071,21 @@ export function SampleProvider({
     [autoSaveStatusOf, getSaveEnv],
   );
 
+  // WO-147 M2：打字當中連續更新合併成一次（停頓約 LOCAL_STASH_DEBOUNCE_MS 後才存）。
+  // 切章／回目錄（寫作框卸載 → requestStashFlushNow）、離開頁面（bindLeaveFlush，含沒有寫作框時）、
+  // 立刻暫存（persistProjectNow）都會當場同步寫入，不等這個計時，所以快速切走再關掉也不會丟字。
   useEffect(() => {
     if (typeof localStorage === 'undefined') return;
-    persistLocalAutoStash({
-      store: localStorage,
-      projects: state.projects,
-      activeProjectId: state.activeProjectId,
-      dispatch,
-      onStashResult: markStashResult,
-    });
+    const timer = window.setTimeout(() => {
+      persistLocalAutoStash({
+        store: localStorage,
+        projects: state.projects,
+        activeProjectId: state.activeProjectId,
+        dispatch,
+        onStashResult: markStashResult,
+      });
+    }, LOCAL_STASH_DEBOUNCE_MS);
+    return () => window.clearTimeout(timer);
   }, [state.projects, state.activeProjectId, markStashResult]);
 
   // WO-77：暫存／另存時間與新稿子的寫作紀錄跟著留在這個裝置，重新整理後還在。
@@ -5011,9 +5120,31 @@ export function SampleProvider({
         for (const book of books) {
           // WO-116：刪除前就已開始的讀取，讀到已刪稿子也不掛回。
           if (isBookRemoved(book.key)) continue;
-          let tree = book.tree;
-          if (draft && draft.projectId === book.key && findNode(book.tree, draft.chapterId)) {
-            tree = updateNode(book.tree, draft.chapterId, (node) => ({ ...node, content: draft.text }));
+          // WO-147：切章／回目錄後來不及寫完整本就被收回的章，先套回離章副本；
+          // 同一章的正文框草稿只有「時間較新」才蓋上去（較舊的不可蓋掉較新的離章副本）。
+          const pendingDrafts = typeof localStorage === 'undefined' ? [] : loadPendingDrafts(localStorage);
+          const recovered = recoverDraftsIntoTree(book.tree, pendingDrafts, draft, book.key);
+          const tree = recovered.tree;
+          if (recovered.livePicked && draft) {
+            // 救回的字還只在記憶體裡：先併進離章副本（等整本寫入成功才清），再清掉正文框草稿，
+            // 才不會在使用者沒打開這本就關掉時，最新內容只剩較舊的副本。
+            let kept = true;
+            if (typeof localStorage !== 'undefined') {
+              try {
+                rememberPendingDraft(localStorage, {
+                  projectId: draft.projectId,
+                  chapterId: draft.chapterId,
+                  text: draft.text,
+                  at: draft.at,
+                });
+              } catch {
+                // 寫不進去就不清正文框草稿，留著下次再救。
+                kept = false;
+              }
+            }
+            if (kept) appliedDraft = true;
+          } else if (recovered.liveObsolete) {
+            // 離章副本較新，這份舊草稿沒有用處了，一併清掉，免得之後蓋掉更新的檔案內容。
             appliedDraft = true;
           }
           // WO-111 返工1：導覽在這份檔案稿選過每日目標，就用裝置記下的值。
@@ -5064,6 +5195,36 @@ export function SampleProvider({
     };
   }, [fileAutoStashController]);
 
+  // WO-147：切章、回目錄（寫作框卸載）時，剛寫的字當場寫進耐久暫存，不等 800ms／250ms／1.5 秒計時。
+  // 本機新建稿同步寫 localStorage（與 persistLocalAutoStash 同一條）；檔案稿把尚未落盤的內容立刻送出。
+  useEffect(() => {
+    setStashFlusher((leaving) => {
+      const latest = stateRef.current;
+      // 從檔案開的書：整本寫入是非同步的，先同步留下離開那一章的復原副本（寫入成功後才清）。
+      if (leaving && typeof localStorage !== 'undefined') {
+        const leavingProject = latest.projects.find((item) => item.id === leaving.projectId);
+        if (leavingProject?.origin === 'file' && !isBookRemoved(leavingProject.id)) {
+          try {
+            rememberPendingDraft(localStorage, leaving);
+          } catch {
+            // 空間不足等寫不進去：仍照常送出整本寫入。
+          }
+        }
+      }
+      if (typeof localStorage !== 'undefined') {
+        persistLocalAutoStash({
+          store: localStorage,
+          projects: latest.projects,
+          activeProjectId: latest.activeProjectId,
+          dispatch,
+          onStashResult: markStashResult,
+        });
+      }
+      fileAutoStashController.flushNow();
+    });
+    return () => setStashFlusher(null);
+  }, [fileAutoStashController, markStashResult]);
+
   useEffect(() => {
     const flush = () => {
       // WO-116：離頁寫回也不能把已刪稿子寫回（舊狀態、編輯框殘留的草稿都要擋）。
@@ -5081,6 +5242,18 @@ export function SampleProvider({
         }
       } catch {
         projects = current.projects;
+      }
+      // WO-147：回到目錄後正文框已不在（沒有 live），flushOpenDraft 不會寫本機稿；這裡同步補寫，
+      // 才不會只靠後面非同步的 snapshotManuscript（頁面可能還沒寫完就被收回）。
+      if (!live && typeof localStorage !== 'undefined') {
+        try {
+          saveProjectsChanged(
+            localStorage,
+            projects.filter((item) => item.origin !== 'file' && !isBookRemoved(item.id)),
+          );
+        } catch {
+          // 寫不進去就照舊，後面的快照仍會嘗試。
+        }
       }
       if (live) {
         dispatch({
@@ -5113,13 +5286,23 @@ export function SampleProvider({
       const project = projects.find((item) => item.id === projectId);
       if (!project) return;
       const startedAt = Date.now();
+      const leaveDraftSeq = currentDraftSeq();
       const includeBookMetaInFlush =
         Boolean(project.bookMetaPersisted) || !project.hasExternalFile;
+      // WO-147：離開頁面這一次在原處寫（不丟背景執行緒），頁面被收回時才不會寫到一半。
       void snapshotManuscript({ ...current, projects }, project, true, {
         includeBookMeta: includeBookMetaInFlush,
+        inPlace: true,
       })
         .then((result) => {
           if (live && typeof localStorage !== 'undefined') notePersistedDraft(localStorage, live, startedAt);
+          if (typeof localStorage !== 'undefined') {
+            try {
+              clearCoveredDrafts(localStorage, project.id, leaveDraftSeq);
+            } catch {
+              // 清不掉就留著。
+            }
+          }
           dispatch({ type: 'record-auto-save', projectId: project.id, atMs: startedAt });
           dispatch({
             type: 'promote-stored',

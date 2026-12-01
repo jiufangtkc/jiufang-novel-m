@@ -12,6 +12,14 @@ export interface ReleaseNote {
 }
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  // WO-147（暫定，待九方審）
+  {
+    version: '0.12.1',
+    items: [
+      '打開很長的章時，打字、選字和捲動比較不會卡住。現有功能都還在。',
+      '停筆後的自動暫存改到背景進行，比較不會打斷你接著打字。',
+    ],
+  },
   // WO-145（暫定，待九方審）
   {
     version: '0.12.0',

@@ -6,14 +6,15 @@ import type { StoredBook } from './appSpace';
 import { externalFileFromStored, type BookFileMark } from '../domain/bookTitle';
 import type { BookMetaRead, BookMetaWritable } from './bookMeta';
 import { generateUuidV4, isPositiveSafeInteger, isValidUuidV4 } from './extensionMeta';
-import { readFileProject, writeFileProject, type FileCard, type FileLog, type FileProjectInfo } from './projectFile';
+import { readFileProject, type FileCard, type FileLog, type FileProjectInfo } from './projectFile';
 import type { TimelineRead } from './timelineMeta';
 import type { TransferEvent, TransferRead } from './transferMeta';
 import type { TrashRead } from './trashMeta';
 import type { TrashItem } from '../domain/trash';
 import type { ChapterVersionRead } from './chapterVersionMeta';
 import type { DailyWriteRead, DailyWriteWritable } from './dailyWriteMeta';
-import { reconcileDailyWriteOnSave } from './dailyWriteReconcile';
+import { writeBookBytes } from './bookWrite';
+import { writeBookBytesInBackground } from './bookWriteClient';
 import type { ManuscriptVersion } from '../domain/manuscriptVersions';
 import {
   browserDeliveryEnv,
@@ -333,52 +334,8 @@ export async function importBook(filename: string, bytes: Uint8Array, now = new 
   return book;
 }
 
-/**
- * WO-100：在既有位元組（沒有就從空白庫）上差異寫入這份稿子，回傳新位元組。
- * 沿用原資料庫再差異寫入，未知表與未知欄留著；匯入事件與正文同一筆交易寫入。
- */
-export async function writeBookBytes(
-  base: Uint8Array | null | undefined,
-  info: FileProjectInfo,
-  tree: ImportedBook['tree'],
-  cards: FileCard[],
-  logs: FileLog[],
-  importEvents?: Readonly<Record<string, TransferEvent>>,
-  exportEvents?: Readonly<Record<string, TransferEvent>>,
-  bookMeta?: BookMetaWritable,
-  trashItems?: readonly TrashItem[],
-  chapterVersions?: readonly ManuscriptVersion[],
-  dailyWrite?: DailyWriteWritable,
-  /** WO-145 返工：本分頁看過的章 id；有傳時，別的分頁剛從日日寫追加的章不會被舊目錄刪掉。 */
-  knownChapterIds?: ReadonlySet<string>,
-): Promise<Uint8Array> {
-  const db = await openMemoryDb(base ?? new Uint8Array());
-  try {
-    let writeTree = tree;
-    let writeDailyWrite = dailyWrite;
-    if (!dailyWrite) {
-      const reconciled = reconcileDailyWriteOnSave(db.sql, tree, knownChapterIds);
-      writeTree = reconciled.tree;
-      writeDailyWrite = reconciled.dailyWrite;
-    }
-    writeFileProject(
-      db.sql,
-      info,
-      writeTree,
-      cards,
-      logs,
-      importEvents,
-      exportEvents,
-      bookMeta,
-      trashItems,
-      chapterVersions,
-      writeDailyWrite,
-    );
-    return db.exportBytes();
-  } finally {
-    db.close();
-  }
-}
+// WO-147：writeBookBytes 搬到 bookWrite.ts（背景執行緒只載入那一小塊）；這裡照舊匯出，既有呼叫端不用改。
+export { writeBookBytes } from './bookWrite';
 
 export async function saveBookBytes(
   key: string,
@@ -396,10 +353,14 @@ export async function saveBookBytes(
   trashItems?: readonly TrashItem[],
   chapterVersions?: readonly ManuscriptVersion[],
   dailyWrite?: DailyWriteWritable,
+  /** WO-147：離開頁面這一次要在原處寫完（頁面一收回，背景執行緒不保證寫得完）。 */
+  options?: { inPlace?: boolean },
 ): Promise<Uint8Array> {
   return serializeBookWrite(key, async () => {
     const existing = await getBook(key);
-    const exported = await writeBookBytes(
+    // WO-147 M1：停筆後的整本暫存改在背景執行緒做（不行就在原處做，結果相同）。手動存檔（persist=false）仍在原處做。
+    const write = persist && !options?.inPlace ? writeBookBytesInBackground : writeBookBytes;
+    const exported = await write(
       existing?.bytes,
       info,
       tree,

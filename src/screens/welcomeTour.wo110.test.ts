@@ -284,7 +284,9 @@ describe('WO-110 裝置資料載入旗標', () => {
   });
   it('回復完成與讀不到都會設為 true', () => {
     const src = readFileSync('src/state/sampleStore.tsx', 'utf8');
-    const block = src.slice(src.indexOf('void loadStoredBooks()'), src.indexOf('void loadStoredBooks()') + 2200);
+    // 以載入區塊的邊界取段（到該 useEffect 的清理函式為止），不再寫死字元數；重開流程變長也不會截到一半。
+    const start = src.indexOf('void loadStoredBooks()');
+    const block = src.slice(start, src.indexOf('return () => {', start));
     expect(block.match(/setDeviceLoaded\(true\)/g)?.length).toBe(2);
     expect(block.indexOf('dispatch(attachActionForBook')).toBeLessThan(block.indexOf('setDeviceLoaded(true)'));
   });

@@ -104,6 +104,8 @@ function themeManifests() {
 }
 
 export default defineConfig({
+  // WO-147 M1：背景暫存用的 Web Worker 以模組格式打包（sqlite wasm 需要）。
+  worker: { format: 'es' },
   define: {
     __APP_VERSION__: JSON.stringify(APP_VERSION),
   },
