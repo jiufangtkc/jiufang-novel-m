@@ -1,0 +1,133 @@
+/* WO-146：專有名詞自動補全提示列。與全形標點列共用同一橫排；顏色只用主題變數。 */
+.editor-assist-row {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  min-width: 0;
+  max-width: 100%;
+  position: relative;
+  z-index: 2;
+}
+.editor-assist-row:empty {
+  display: none;
+}
+.editor-assist-row > .symbol-bar {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.term-autocomplete-bar {
+  --ac-height: 36px;
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 4px 8px;
+  background: var(--panel);
+  border-top: 1px solid var(--border);
+  color: var(--text);
+  position: relative;
+  z-index: 2;
+}
+
+/* 與全形標點列同排時：固定占左側局部寬度並與右側標點列平齊，不增加列高。 */
+.editor-assist-row.has-symbols > .term-autocomplete-bar {
+  flex: 0 1 auto;
+  max-width: min(58%, 360px);
+  border-right: 1px solid var(--border);
+}
+.editor-assist-row.has-symbols > .term-autocomplete-bar .term-autocomplete-track {
+  margin-inline: 0;
+}
+
+.term-autocomplete-scroll {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.term-autocomplete-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.term-autocomplete-track {
+  display: flex;
+  align-items: center;
+  width: max-content;
+  margin-inline: auto;
+  gap: 6px;
+}
+
+.term-chip {
+  flex: 0 0 auto;
+  min-height: var(--ac-height);
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.term-chip:hover,
+.term-chip:active {
+  background: var(--border);
+}
+
+.term-chip.is-view {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.term-chip.is-view:hover,
+.term-chip.is-view:active {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+.term-chip:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+/* 手指裝置或窄螢幕：略加大觸控高度。 */
+html[data-pointer="touch"] .term-autocomplete-bar {
+  --ac-height: 40px;
+}
+@media (max-width: 599px) {
+  .term-autocomplete-bar {
+    --ac-height: 40px;
+  }
+}
+
+/* 手機橫拿／橫拿打字：高度縮減並左右內縮 72px 避開兩側浮動鈕。 */
+html[data-layout="phone-landscape"] .term-autocomplete-bar,
+html.landscape-writing .term-autocomplete-bar {
+  --ac-height: 32px;
+  padding: 2px calc(72px + env(safe-area-inset-right, 0px)) 2px calc(72px + env(safe-area-inset-left, 0px));
+}
+html[data-layout="phone-landscape"] .editor-assist-row.has-symbols > .term-autocomplete-bar,
+html.landscape-writing .editor-assist-row.has-symbols > .term-autocomplete-bar {
+  padding: 2px 6px 2px calc(72px + env(safe-area-inset-left, 0px));
+}
+html[data-layout="phone-landscape"] .editor-assist-row > .term-autocomplete-bar + .symbol-bar,
+html.landscape-writing .editor-assist-row > .term-autocomplete-bar + .symbol-bar {
+  padding-left: 6px;
+}
+
+/* 中等與寬版專注模式、且全形標點列關閉／收起時：讓出底部狀態列空間，不讓 .focus-bottom-status 蓋住提示列。 */
+html[data-focus-mode="true"][data-layout="medium"] .editor:not(.has-symbol-bar) .term-autocomplete-bar,
+html[data-focus-mode="true"][data-layout="wide"] .editor:not(.has-symbol-bar) .term-autocomplete-bar {
+  margin-bottom: calc(34px + env(safe-area-inset-bottom, 0px));
+}

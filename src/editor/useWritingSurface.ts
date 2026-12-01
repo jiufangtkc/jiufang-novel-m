@@ -29,6 +29,8 @@ interface WritingSurfaceOptions {
   onUserEdit?: () => void;
   onTrashCapture?: (payload: TrashCapturePayload) => string | null;
   onTrashUndo?: (itemId: string) => void;
+  /** WO-146：自動補全後備路徑（沒有 execCommand 時）走與一般輸入相同的處理（不另呼叫 revealCaret）。 */
+  fallbackInputRef?: { current: ((selection: { start: number; end: number }) => void) | null };
 }
 
 export function useWritingSurface({
@@ -42,6 +44,7 @@ export function useWritingSurface({
   onUserEdit,
   onTrashCapture,
   onTrashUndo,
+  fallbackInputRef,
 }: WritingSurfaceOptions) {
   const ref = useRef<HTMLTextAreaElement>(null);
   const [dirty, setDirty] = useState(false);
@@ -291,6 +294,14 @@ export function useWritingSurface({
         },
         onCaretMoved: () => reveal.request('force'),
       });
+    if (fallbackInputRef) {
+      fallbackInputRef.current = ({ start, end }) => {
+        trashCapture.noteSelection(start, end, latest.current.length);
+        onUserEditRef.current?.();
+        process('type');
+        gate.schedule(() => flush());
+      };
+    }
     const onKeyDown = (event: KeyboardEvent) => {
       const decision = decideEnterKey({
         key: event.key,
@@ -417,6 +428,7 @@ export function useWritingSurface({
       reveal.cancel();
       replaceRef.current = () => false;
       insertSymbolRef.current = () => 'unavailable';
+      if (fallbackInputRef) fallbackInputRef.current = null;
       wrapTracker.clear();
       trashCapture.clear();
       setLiveFlusher(null);

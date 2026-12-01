@@ -40,7 +40,8 @@ import { QUICK_IDEA_COMPOSING_TOAST, QUICK_IDEA_OPEN_LABEL } from '../copy/quick
 import { runReminderSave, StaleSaveReminder, useStaleSaveTick } from '../components/StaleSaveReminder';
 import { SaveHeaderStatus } from '../components/SaveHeaderStatus';
 import { StatusBadge } from '../components/StatusBadge';
-import { WritingCardsDrawer } from '../components/WritingCardsDrawer';
+import { WritingCardsDrawer, type CardJumpTarget } from '../components/WritingCardsDrawer';
+import { TermAutocompleteBar } from '../components/TermAutocompleteBar';
 import type { BookSearchController } from '../components/BookSearchPanelState';
 import { SearchIcon, SearchThumbNav, useEditorSearch } from '../components/BookSearchPanelParts';
 import '../components/BookSearchPanel.css';
@@ -209,11 +210,18 @@ export function EditorPane({
   projectId,
   chapter,
   search,
+  cardJumpTarget,
+  onJumpToCard,
+  onClearCardJump,
 }: {
   projectId: string;
   chapter: ChapterNode;
   /** WO-63：全書搜尋（由寫作頁提供；沒有時不顯示入口） */
   search?: BookSearchController;
+  /** WO-146：由外部（寬版右欄）同步抽屜跳卡目標。 */
+  cardJumpTarget?: CardJumpTarget | null;
+  onJumpToCard?: (target: { categoryId: string; cardId: string }) => void;
+  onClearCardJump?: () => void;
 }) {
   const navigate = useNavigate();
   const location = useLocation();
@@ -243,6 +251,9 @@ export function EditorPane({
   const onUserEditRef = useRef<(() => void) | null>(null);
   const onTrashCaptureRef = useRef<((payload: TrashCapturePayload) => string | null) | null>(null);
   const onTrashUndoRef = useRef<((itemId: string) => void) | null>(null);
+  const autocompleteFallbackRef = useRef<((selection: { start: number; end: number }) => void) | null>(
+    null,
+  );
   const { ref, replaceText, insertSymbol } = useWritingSurface({
     bookId: projectId,
     chapterId: chapter.id,
@@ -254,6 +265,7 @@ export function EditorPane({
     onUserEdit: () => onUserEditRef.current?.(),
     onTrashCapture: (payload) => onTrashCaptureRef.current?.(payload) ?? null,
     onTrashUndo: (itemId) => onTrashUndoRef.current?.(itemId),
+    fallbackInputRef: autocompleteFallbackRef,
   });
   const goal = state.schedule.open?.goals.at(-1)?.goal ?? state.schedule.defaultGoal;
   const todayWords = state.schedule.open?.wordCount ?? 0;
@@ -311,6 +323,8 @@ export function EditorPane({
   const nextId = project ? neighborChapterId(project.nodes, chapter.id, 1) : null;
 
   const [isCardsOpen, setIsCardsOpen] = useState(false);
+  const [localCardJump, setLocalCardJump] = useState<CardJumpTarget | null>(null);
+  const localJumpSeqRef = useRef(0);
   // WO-65：記住這一章的游標、選取、捲動與離開前鍵盤狀態（每本書各一份，存在這個裝置）
   const nodesRef = useRef(project?.nodes ?? []);
   nodesRef.current = project?.nodes ?? [];
@@ -1034,6 +1048,8 @@ export function EditorPane({
 
   const openCards = () => {
     if (pendingOpenAfterCompositionRef.current) return;
+    setLocalCardJump(null);
+    onClearCardJump?.();
     const snapshot =
       capturedSnapshotRef.current ?? captureCaretSnapshot(ref.current, focused);
     capturedSnapshotRef.current = null;
@@ -1041,6 +1057,28 @@ export function EditorPane({
     setIsCardsOpen(true);
     openPanel('right');
     revealCaretWhenPanelReady();
+  };
+
+  // WO-146：點「看這張卡」打開抽屜並停在該卡（兩處掛載點皆支援）。
+  // 效能硬性要求：不新增 measureCaret 呼叫（含間接透過 revealCaretWhenPanelReady／revealCaretAbovePanel）。
+  const handleOpenAutocompleteCard = ({
+    categoryId,
+    cardId,
+  }: {
+    categoryId: string;
+    cardId: string;
+  }) => {
+    if (focusMode) exitFocusMode();
+    const snapshot = captureCaretSnapshot(ref.current, focused);
+    caretSnapshotRef.current = snapshot;
+    if (onJumpToCard) {
+      onJumpToCard({ categoryId, cardId });
+    } else {
+      localJumpSeqRef.current += 1;
+      setLocalCardJump({ categoryId, cardId, seq: localJumpSeqRef.current });
+    }
+    setIsCardsOpen(true);
+    openPanel('right');
   };
 
   // WO-88：面板有上滑動畫（約 0.25s）。不能只靠第一幀量測：
@@ -1117,6 +1155,8 @@ export function EditorPane({
   const closeCards = () => {
     flushCardEdit('close');
     clearPendingComposition();
+    setLocalCardJump(null);
+    onClearCardJump?.();
     setIsCardsOpen(false);
     closePanel('right');
     restorePanelRoom(ref.current);
@@ -1778,14 +1818,27 @@ export function EditorPane({
         }}
       />
       <HalfWidthBubble controller={halfWidth} />
-      {showSymbolBar ? (
-        <SymbolBar
+      <div
+        className={showSymbolBar ? 'editor-assist-row has-symbols' : 'editor-assist-row'}
+        data-testid="editor-assist-row"
+      >
+        <TermAutocompleteBar
           textareaRef={ref}
-          onInsert={handleInsertSymbol}
-          onCollapse={() => setSymbolBarEnabled(false)}
-          showTitles={pointer === 'mouse'}
+          projectId={projectId}
+          isComposingRef={isComposingRef}
+          disabled={cardEdit.editing || searchHooks.marking}
+          onFallbackInputRef={autocompleteFallbackRef}
+          onOpenCard={handleOpenAutocompleteCard}
         />
-      ) : null}
+        {showSymbolBar ? (
+          <SymbolBar
+            textareaRef={ref}
+            onInsert={handleInsertSymbol}
+            onCollapse={() => setSymbolBarEnabled(false)}
+            showTitles={pointer === 'mouse'}
+          />
+        ) : null}
+      </div>
       <footer className="editor-status" data-testid="status-bar">
         <DailyProgressBar words={todayWords} goal={goal} met={isGlowing} compact={keyboardOpen} />
         <div className="status-row">
@@ -1876,6 +1929,7 @@ export function EditorPane({
         <WritingCardsDrawer
           key={projectId}
           projectId={projectId}
+          jumpTarget={cardJumpTarget ?? localCardJump}
           resumeEditing={!panelOpenAtEntry.current}
           onClose={closeCards}
           onSaved={(message) => {

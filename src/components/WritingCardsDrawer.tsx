@@ -60,11 +60,19 @@ import {
 import { useCardsPlaceMemory } from '../state/useCardsPlaceMemory';
 import './navMemory.css';
 
+export interface CardJumpTarget {
+  categoryId: string;
+  cardId: string;
+  seq: number;
+}
+
 export interface WritingCardsDrawerProps {
   projectId: string;
   initialCategoryId?: string | null;
   initialCardId?: string | null;
   initialCollapsedIds?: Iterable<string>;
+  /** WO-146：由提示列「看這張卡」跳轉到指定分類與卡片（不影響卡片編輯記憶與草稿暫存）。 */
+  jumpTarget?: CardJumpTarget | null;
   onClose: () => void;
   /** WO-64：卡片存好後的提示（手機直拿面板收起後仍要看得到，由外層顯示） */
   onSaved?: (message: string) => void;
@@ -106,6 +114,7 @@ export const WritingCardsDrawer: React.FC<WritingCardsDrawerProps> = ({
   initialCategoryId,
   initialCardId,
   initialCollapsedIds,
+  jumpTarget,
   onClose,
   onSaved,
   onOpenInDataset,
@@ -136,12 +145,28 @@ export const WritingCardsDrawer: React.FC<WritingCardsDrawerProps> = ({
   const [state, dispatch] = useReducer(cardsViewReducer, {
     selectedCategoryId: fromProps
       ? (initialCategoryId ?? null)
-      : remembered
-        ? remembered.categoryId
-        : DEFAULT_WRITING_CARD_CATEGORY,
-    selectedCardId: fromProps ? (initialCardId ?? null) : (remembered?.cardId ?? null),
+      : jumpTarget
+        ? jumpTarget.categoryId
+        : remembered
+          ? remembered.categoryId
+          : DEFAULT_WRITING_CARD_CATEGORY,
+    selectedCardId: fromProps
+      ? (initialCardId ?? null)
+      : jumpTarget
+        ? jumpTarget.cardId
+        : (remembered?.cardId ?? null),
     collapsedIds: new Set(fromProps ? (initialCollapsedIds ?? []) : (remembered?.collapsedIds ?? [])),
   });
+  const lastJumpSeqRef = useRef(jumpTarget?.seq ?? 0);
+  useEffect(() => {
+    if (!jumpTarget || jumpTarget.seq === lastJumpSeqRef.current) return;
+    lastJumpSeqRef.current = jumpTarget.seq;
+    flushCardEdit('leave');
+    setSavedNotice(undefined);
+    setCardDeletedNotice(false);
+    dispatch({ type: 'SELECT_CATEGORY', categoryId: jumpTarget.categoryId });
+    dispatch({ type: 'SELECT_CARD', cardId: jumpTarget.cardId });
+  }, [jumpTarget]);
 
   const { selectedCategoryId, selectedCardId, collapsedIds } = state;
   const placeMemory = useCardsPlaceMemory(
