@@ -100,7 +100,7 @@ import { BookSearchPanel } from '../components/BookSearchPanel';
 import { SearchIcon } from '../components/BookSearchPanelParts';
 import { useBookSearch } from '../components/BookSearchPanelState';
 import { BOOK_SEARCH_TAB_SEARCH, BOOK_SEARCH_TAB_TREE, BOOK_SEARCH_TITLE } from '../copy/bookSearchCopy';
-import { WritingCardsDrawer } from '../components/WritingCardsDrawer';
+import { WritingCardsDrawer, type CardJumpTarget } from '../components/WritingCardsDrawer';
 import { useLayout } from '../layout';
 import { getProjectCards, useProject, useSample } from '../state/sampleStore';
 import { aliveNearId, markWriteChapterOpen, readWritePlace } from '../state/navMemory';
@@ -188,6 +188,13 @@ export function WriteScreen() {
   const [editorEpoch, setEditorEpoch] = useState(0);
   const [freshChapterId, setFreshChapterId] = useState<string | null>(null);
   const [highlightId, setHighlightId] = useState<string | null>(chapterId ?? null);
+  const [cardJumpTarget, setCardJumpTarget] = useState<CardJumpTarget | null>(null);
+  const cardJumpSeqRef = useRef(0);
+  const handleJumpToCard = ({ categoryId, cardId }: { categoryId: string; cardId: string }) => {
+    cardJumpSeqRef.current += 1;
+    setCardJumpTarget({ categoryId, cardId, seq: cardJumpSeqRef.current });
+  };
+  const clearCardJump = () => setCardJumpTarget(null);
   const pendingScroll = useRef<string | null>(null);
   const restoredKey = useRef<string | null>(null);
   const dragSession = useRef<DragState>({ dragId: null, drop: null });
@@ -880,7 +887,15 @@ export function WriteScreen() {
         data-yielding={isYieldLeft ? 'left' : isYieldRight ? 'right' : undefined}
       >
         {chapter ? (
-          <EditorPane key={`${chapter.id}:${editorEpoch}`} projectId={book.id} chapter={chapter} search={search} />
+          <EditorPane
+            key={`${chapter.id}:${editorEpoch}`}
+            projectId={book.id}
+            chapter={chapter}
+            search={search}
+            cardJumpTarget={cardJumpTarget}
+            onJumpToCard={handleJumpToCard}
+            onClearCardJump={clearCardJump}
+          />
         ) : chapterId ? (
           <div className="editor-empty">
             <p>{CHAPTER_NOT_FOUND}</p>
@@ -915,8 +930,12 @@ export function WriteScreen() {
           <WritingCardsDrawer
             key={book.id}
             projectId={book.id}
+            jumpTarget={cardJumpTarget}
             resumeEditing={!rightPanelOpenAtEntry.current}
-            onClose={() => closePanel('right')}
+            onClose={() => {
+              setCardJumpTarget(null);
+              closePanel('right');
+            }}
             onOpenInDataset={() => navigate(`/p/${book.id}/cards`)}
           />
         )}
