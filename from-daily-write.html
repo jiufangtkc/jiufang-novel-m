@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="robots" content="noindex" />
+    <title>九方小說編輯器M</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: #121a16;
+        color: #e8efe9;
+        font-family: system-ui, -apple-system, 'PingFang TC', 'Noto Sans TC', sans-serif;
+      }
+      main {
+        min-height: 100%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        box-sizing: border-box;
+        text-align: center;
+      }
+      #status {
+        font-size: 1.25rem;
+        line-height: 1.6;
+      }
+    </style>
+  </head>
+  <body>
+    <main><p id="status" role="status" aria-live="polite"></p></main>
+    <script type="module" src="/src/receive/main.ts"></script>
+  </body>
+</html>

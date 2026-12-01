@@ -3,7 +3,8 @@ import { clipForBook, rememberBookClip } from './bookClip';
 import { decidePaste } from './clipboardPolicy';
 import { EDITOR_COPIED_TOAST, EDITOR_CUT_TOAST, EDITOR_PASTE_BLOCKED_TOAST } from '../copy/userFacing';
 import { setLiveFlusher, setLiveReader } from './liveDraft';
-import { revealCaret } from './caret';
+import { createRevealScheduler } from './caret';
+import { requestStashFlushNow } from '../state/stashFlush';
 import { decideEnterKey, IME_ENTER_WINDOW_MS, removeSpuriousLineBreak } from './enterGuard';
 import { createIdleGate, IDLE_MS } from './idleGate';
 import { classifyTextDelta, type TextChangeSource, type TextDelta } from '../domain/writingLog';
@@ -84,6 +85,7 @@ export function useWritingSurface({
     const addDuration = onDurationRef.current;
     const toast = onToastRef.current;
     const composing = { current: false };
+    const reveal = createRevealScheduler(textarea, () => !composing.current);
     const lastEnd = { current: null as number | null };
     const spurious = { current: false };
     const source = { current: 'type' as TextChangeSource };
@@ -216,7 +218,7 @@ export function useWritingSurface({
       onUserEditRef.current?.();
       process('paste');
       textarea.focus();
-      revealCaret(textarea);
+      reveal.request('force');
       gate.schedule(() => flush());
     };
 
@@ -242,7 +244,7 @@ export function useWritingSurface({
       } else {
         flush();
       }
-      if (hadFocus) revealCaret(textarea);
+      if (hadFocus) reveal.request('force');
       return true;
     };
 
@@ -264,7 +266,7 @@ export function useWritingSurface({
         fixSpurious();
         process('composition');
         gate.schedule(() => flush());
-        revealCaret(textarea);
+        reveal.request('input');
       });
     };
     // WO-142：全形標點列插入（放在 onCompositionEnd 之後，避免落在既有守衛切的 replaceRef 區塊內）
@@ -285,9 +287,9 @@ export function useWritingSurface({
           onUserEditRef.current?.();
           process('type');
           gate.schedule(() => flush());
-          revealCaret(textarea);
+          reveal.request('force');
         },
-        onCaretMoved: () => revealCaret(textarea),
+        onCaretMoved: () => reveal.request('force'),
       });
     const onKeyDown = (event: KeyboardEvent) => {
       const decision = decideEnterKey({
@@ -386,13 +388,13 @@ export function useWritingSurface({
       onUserEditRef.current?.();
       process();
       gate.schedule(() => flush());
-      revealCaret(textarea);
+      reveal.request('input');
     };
     const onPlaceCaret = () => {
-      if (!composing.current) revealCaret(textarea);
+      if (!composing.current) reveal.request('select');
     };
     const onViewport = () => {
-      if (!composing.current) revealCaret(textarea);
+      if (!composing.current) reveal.request('viewport');
     };
 
     textarea.addEventListener('compositionstart', onCompositionStart);
@@ -412,12 +414,18 @@ export function useWritingSurface({
     window.visualViewport?.addEventListener('scroll', onViewport);
 
     return () => {
+      reveal.cancel();
       replaceRef.current = () => false;
       insertSymbolRef.current = () => 'unavailable';
       wrapTracker.clear();
       trashCapture.clear();
       setLiveFlusher(null);
       flush(true);
+      // WO-147：切章、回目錄時剛寫的字立刻寫進耐久暫存，不等停頓計時。
+      // 組字中不會 commit，也就不留副本（已知限制）。
+      requestStashFlushNow(
+        composing.current ? undefined : { projectId: bookId, chapterId, text: textarea.value },
+      );
       gate.cancel();
       setLiveReader(null);
       textarea.removeEventListener('compositionstart', onCompositionStart);

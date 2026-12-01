@@ -47,6 +47,11 @@ export interface EditorBridge {
   afterComposition(run: () => void, cancel: () => void): void;
 }
 
+const NO_NODES: ChapterNode[] = [];
+
+/** WO-147：搜尋面板開著時，正文改動後停筆多久才更新搜尋結果（毫秒）。 */
+export const SEARCH_SETTLE_MS = 1500;
+
 export type SearchSide = 'page' | 'right' | 'left';
 
 export interface DoneNotice {
@@ -143,11 +148,49 @@ export function useBookSearch(project: DemoProject | null, chapterId: string | u
   const [done, setDone] = useState<DoneNotice | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
 
-  const nodes = project?.nodes ?? [];
+  const nodes = project?.nodes ?? NO_NODES;
   const projectId = project?.id ?? '';
+  // WO-147：搜尋字、範圍、開關、取代動作改了就立刻用最新正文重搜；
+  // 只有正文被打字改動時，不每次都整本重搜，等停筆 SEARCH_SETTLE_MS 後才更新。
+  const [, setSettleTick] = useState(0);
+  const settledRef = useRef<{
+    nodes: ChapterNode[];
+    open: boolean;
+    query: string;
+    scope: SearchScope;
+    chapterId: string | undefined;
+    record: ReplaceRecord | null;
+    marks: ReplacedMark[];
+    done: DoneNotice | null;
+    projectId: string;
+  } | null>(null);
+  const settled = settledRef.current;
+  if (
+    !settled ||
+    settled.open !== open ||
+    settled.query !== query ||
+    settled.scope !== scope ||
+    settled.chapterId !== chapterId ||
+    settled.record !== record ||
+    settled.marks !== marks ||
+    settled.done !== done ||
+    settled.projectId !== projectId
+  ) {
+    settledRef.current = { nodes, open, query, scope, chapterId, record, marks, done, projectId };
+  }
+  const searchNodes = settledRef.current!.nodes;
+  const nodesChangedWhileOpen = open && searchNodes !== nodes;
+  useEffect(() => {
+    if (!nodesChangedWhileOpen) return;
+    const timer = window.setTimeout(() => {
+      if (settledRef.current) settledRef.current = { ...settledRef.current, nodes };
+      setSettleTick((value) => value + 1);
+    }, SEARCH_SETTLE_MS);
+    return () => window.clearTimeout(timer);
+  }, [nodesChangedWhileOpen, nodes]);
   const hits = useMemo(
-    () => (open ? searchBody(nodes, query, scope, chapterId) : []),
-    [open, nodes, query, scope, chapterId],
+    () => (open ? searchBody(searchNodes, query, scope, chapterId) : []),
+    [open, searchNodes, query, scope, chapterId],
   );
   const groups = useMemo(() => groupHits(hits), [hits]);
   const chapters = useMemo(() => chapterCount(hits), [hits]);

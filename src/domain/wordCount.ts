@@ -87,6 +87,87 @@ export function tokenizeWords(text: string): string[] {
   return tokens;
 }
 
+/**
+ * WO-147 H3：依「前一版的字數」加減這次改動，結果恆等於 countWords(after)。
+ *
+ * countWords 遇到空白就把前一串英數結算、重新開始，所以以空白分隔的兩段字數可以直接相加。
+ * 這裡找出前後文字改動的範圍，往左右各擴到最近的空白（或文字邊界），
+ * 只重算這一小段：countWords(after) = countWords(before) − countWords(改前那段) + countWords(改後那段)。
+ * 整段都沒有空白的超長一段會退化成重算那一段，結果仍然一致。
+ */
+export function countWordsAfterEdit(before: string, after: string, beforeCount: number): number {
+  if (before === after) return beforeCount;
+  const min = Math.min(before.length, after.length);
+  let start = 0;
+  while (start < min && before.charCodeAt(start) === after.charCodeAt(start)) start += 1;
+  let endBefore = before.length;
+  let endAfter = after.length;
+  while (endBefore > start && endAfter > start && before.charCodeAt(endBefore - 1) === after.charCodeAt(endAfter - 1)) {
+    endBefore -= 1;
+    endAfter -= 1;
+  }
+  // 往左擴到空白之後（改動前面的字兩版相同，左界相同）；不拆開代理對（空白都在基本平面，邊界只會落在空白旁或文字邊界）。
+  let left = start;
+  while (left > 0 && !isWhitespaceUnit(before.charCodeAt(left - 1))) left -= 1;
+  // 往右擴到空白之前（改動後面的字兩版相同，右界差距固定）。
+  let rightBefore = endBefore;
+  let rightAfter = endAfter;
+  while (rightBefore < before.length && !isWhitespaceUnit(before.charCodeAt(rightBefore))) {
+    rightBefore += 1;
+    rightAfter += 1;
+  }
+  return (
+    beforeCount -
+    countWords(before.slice(left, rightBefore)) +
+    countWords(after.slice(left, rightAfter))
+  );
+}
+
+/**
+ * WO-147 H3：這段文字算不算有字（等同 countWords(text) > 0），但見到第一個會被計字的字元就停，
+ * 不把整段數完。空白、換行、組字附加符號、零寬字元不算；其餘任何字元至少算 1。
+ */
+export function hasCountableText(text: string): boolean {
+  for (const ch of text) {
+    if (WHITESPACE.test(ch) || INVISIBLE.test(ch)) continue;
+    return true;
+  }
+  return false;
+}
+
+/** 這個節點與底下所有章、幕的正文有沒有任何會計字的字（等同 countBodyWords(node) > 0，但見到就停）。 */
+export function hasBodyWords(node: ChapterNode): boolean {
+  if (node.type !== 'folder' && hasCountableText(node.content ?? '')) return true;
+  return (node.children ?? []).some(hasBodyWords);
+}
+
+/**
+ * WO-147 H3：記住上一次的字數。同一章再次讀取時，只依這次改動加減，不從頭數整章。
+ * 換章（key 不同）才整章數一次。
+ */
+export function createWordCountTracker() {
+  let key: string | null = null;
+  let text = '';
+  let count = 0;
+  return {
+    read(nextKey: string, nextText: string): number {
+      if (key !== nextKey) {
+        key = nextKey;
+        text = nextText;
+        count = countWords(nextText);
+      } else if (text !== nextText) {
+        count = countWordsAfterEdit(text, nextText, count);
+        text = nextText;
+      }
+      return count;
+    },
+  };
+}
+
+function isWhitespaceUnit(code: number): boolean {
+  return WHITESPACE.test(String.fromCharCode(code));
+}
+
 /** 全書字數：每個卷、章、幕的名稱，加上章與幕的正文（與 Word 整份檔案計算的原則一致）。 */
 export function countBookWords(nodes: readonly ChapterNode[]): number {
   return nodes.reduce((sum, node) => {

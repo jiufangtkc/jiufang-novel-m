@@ -220,6 +220,11 @@ export function decideWritingUpdate(input: WritingUpdateInput): WritingUpdateRes
   return { compact, landscape, heightState, resetKey };
 }
 
+/** 版面狀態是否相同（寬高沒變、compact／landscape 都沒變就不必重畫）。 */
+export function sameWritingChrome(prev: WritingChrome, next: WritingChrome): boolean {
+  return prev.compact === next.compact && prev.landscape === next.landscape;
+}
+
 function simulatedKeyboard(): boolean {
   return document.documentElement.dataset.forceKeyboard === '1';
 }
@@ -255,7 +260,10 @@ export function useWritingKeyboard(focused: boolean): WritingChrome {
       });
       heightRef.current = result.heightState;
       heightKeyRef.current = result.resetKey;
-      setChrome({ compact: result.compact, landscape: result.landscape });
+      // WO-147：值沒變就沿用原物件，不讓整個寫作頁因為 iPhone 可視範圍通知而重畫。
+      setChrome((prev) =>
+        sameWritingChrome(prev, result) ? prev : { compact: result.compact, landscape: result.landscape },
+      );
     };
     update();
     fine.addEventListener('change', update);

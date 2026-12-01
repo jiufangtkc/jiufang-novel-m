@@ -22,7 +22,21 @@ import {
 } from '../components/ManuscriptVersionSheet';
 import { VersionRestoreNotice } from '../components/VersionRestoreNotice';
 import '../components/manuscriptVersionSheet.css';
-import { BackIcon, CardsIcon, FocusIcon, ListTreeIcon } from '../components/Icons';
+import { BackIcon, CardsIcon, FocusIcon, LightbulbIcon, ListTreeIcon } from '../components/Icons';
+import { QuickIdeaSheet } from '../components/QuickIdeaSheet';
+import { QuickIdeaNotice } from '../components/QuickIdeaNotice';
+import '../components/quickIdea.css';
+import {
+  createQuickIdeaPlaceGuard,
+  isQuickIdeaAvailable,
+  persistPlaceOnBodyBlur,
+  persistScrollPlace,
+  settleQuickIdeaSession,
+  startTailWatch,
+  tryEnterQuickIdea,
+  type QuickIdeaPlaceGuard,
+} from '../editor/quickIdeaPlaceGuard';
+import { QUICK_IDEA_COMPOSING_TOAST, QUICK_IDEA_OPEN_LABEL } from '../copy/quickIdeaCopy';
 import { runReminderSave, StaleSaveReminder, useStaleSaveTick } from '../components/StaleSaveReminder';
 import { SaveHeaderStatus } from '../components/SaveHeaderStatus';
 import { StatusBadge } from '../components/StatusBadge';
@@ -74,7 +88,7 @@ import {
   type TrashItem,
   type TrashPutBackPlan,
 } from '../domain/trash';
-import { countWords } from '../domain/wordCount';
+import { countWords, createWordCountTracker } from '../domain/wordCount';
 import { versionsForChapter, type ManuscriptVersion } from '../domain/manuscriptVersions';
 import {
   VERSION_EVICTED_HINT,
@@ -156,7 +170,16 @@ import {
   useProject,
   useSample,
 } from '../state/sampleStore';
-import { caretToRestore, nearIdsOf, readWritePlace, saveWritePlace, scrollTopToRestore } from '../state/navMemory';
+import {
+  caretToRestore,
+  nearIdsOf,
+  patchCardsPlace,
+  readCardsPlace,
+  readWritePlace,
+  saveWritePlace,
+  scrollTopToRestore,
+  selectionPatch,
+} from '../state/navMemory';
 import { editorSaveStatus, unifiedFocusSaveLabel } from './editorSaveStatus';
 import {
   HalfWidthBadge,
@@ -178,6 +201,9 @@ export function resolveVersionRestoreToast(outcome: VersionRestoreOutcome): stri
   }
   return null;
 }
+
+/** WO-147 M4：游標一直在動時，記住寫作位置合併成約這麼久一次（毫秒）。 */
+export const WRITE_PLACE_SELECTION_MS = 500;
 
 export function EditorPane({
   projectId,
@@ -201,6 +227,19 @@ export function EditorPane({
   const [focused, setFocused] = useState(false);
   const keyboard = useWritingKeyboard(focused);
   const keyboardOpen = keyboard.compact;
+  // WO-147 H3：本章字數記住上次的數字，只依這次改動加減；defaultValue 只在開章時給一次。
+  const chapterKey = `${projectId}/${chapter.id}`;
+  const chapterText = chapter.content ?? '';
+  const wordTrackerRef = useRef<ReturnType<typeof createWordCountTracker> | null>(null);
+  if (!wordTrackerRef.current) wordTrackerRef.current = createWordCountTracker();
+  const chapterWordCount = wordTrackerRef.current.read(chapterKey, chapterText);
+  const openTextRef = useRef<{ key: string; text: string } | null>(null);
+  const userTouchedRef = useRef(false);
+  if (!openTextRef.current || openTextRef.current.key !== chapterKey) {
+    openTextRef.current = { key: chapterKey, text: chapterText };
+    userTouchedRef.current = false;
+  }
+  const openingText = openTextRef.current.text;
   const onUserEditRef = useRef<(() => void) | null>(null);
   const onTrashCaptureRef = useRef<((payload: TrashCapturePayload) => string | null) | null>(null);
   const onTrashUndoRef = useRef<((itemId: string) => void) | null>(null);
@@ -394,6 +433,14 @@ export function EditorPane({
   projectIdRef.current = projectId;
   const chapterIdRef = useRef(chapter.id);
   chapterIdRef.current = chapter.id;
+  // WO-144：記靈感。頁首燈泡與「⋯」選單項共用 openQuickIdea；存好後的提示記著那張卡與分類。
+  const [quickIdeaOpen, setQuickIdeaOpen] = useState(false);
+  const quickIdeaGuardRef = useRef<QuickIdeaPlaceGuard>(createQuickIdeaPlaceGuard());
+  const [quickIdeaNotice, setQuickIdeaNotice] = useState<{
+    cardId: string;
+    categoryCode: string;
+    token: number;
+  } | null>(null);
   const [trashNotice, setTrashNotice] = useState<{
     itemId: string | null;
     message: string;
@@ -457,6 +504,14 @@ export function EditorPane({
   useEffect(() => {
     syncSelectionRef.current();
   }, [chapter.content, trashOpen, versionsOpen, focusMode]);
+
+  useEffect(() => {
+    if (!quickIdeaNotice) return;
+    const timer = window.setTimeout(() => {
+      setQuickIdeaNotice((prev) => (prev && prev.token === quickIdeaNotice.token ? null : prev));
+    }, 8000);
+    return () => window.clearTimeout(timer);
+  }, [quickIdeaNotice]);
 
   const showSelectionNotice = !focusMode && !trashOpen && !versionsOpen && selectionWordCount !== null;
 
@@ -758,7 +813,55 @@ export function EditorPane({
     }
   };
 
+  // WO-144：頁首燈泡與「⋯」選單項走同一個開啟函式。正在組字時不開，避免打斷輸入法。
+  // 橫拿且鍵盤開著（html.landscape-writing，頁首已藏起）時不提供記靈感：選單不列、開啟函式也不開。
+  // 「⋯」開著時用開啟當下鎖定的橫拿判斷（選單搶走焦點後 keyboard.landscape 會變 false，不能跟著變）。
+  const quickIdeaAvailable = isQuickIdeaAvailable(quickIdeaGuardRef.current, keyboard.landscape);
+  const openQuickIdea = () => {
+    const entry = tryEnterQuickIdea(quickIdeaGuardRef.current, {
+      landscapeTypingNow: keyboard.landscape,
+      composing: isComposingRef.current,
+    });
+    if (entry === 'blocked') return;
+    if (entry === 'composing') {
+      actionsRef.current.toast(QUICK_IDEA_COMPOSING_TOAST);
+      return;
+    }
+    setQuickIdeaNotice(null);
+    // tryEnterQuickIdea 已先進入保護階段，記入欄拿焦點造成的失焦才不會寫游標與閱讀位置
+    setQuickIdeaOpen(true);
+  };
+
+  const handleQuickIdeaSave = (input: { title: string; content: string }): boolean => {
+    const result = actionsRef.current.addQuickIdea(projectId, input);
+    if (result.kind !== 'added') return false;
+    setQuickIdeaOpen(false);
+    setQuickIdeaNotice({ cardId: result.cardId, categoryCode: result.categoryCode, token: Date.now() });
+    return true;
+  };
+
+  const handleQuickIdeaView = () => {
+    const notice = quickIdeaNotice;
+    if (!notice) return;
+    setQuickIdeaNotice(null);
+    flushCardEdit('close');
+    patchCardsPlace(
+      projectId,
+      selectionPatch(readCardsPlace(projectId), notice.categoryCode, notice.cardId),
+    );
+    navigate(`/p/${projectId}/cards`);
+  };
+
   const extraMenuItems: FormatExtraMenuItem[] = [
+    ...(quickIdeaAvailable
+      ? [
+          {
+            id: 'quick-idea-open',
+            label: QUICK_IDEA_OPEN_LABEL,
+            onSelect: openQuickIdea,
+          },
+        ]
+      : []),
     {
       id: 'versions-open',
       label: VERSION_MENU_OPEN,
@@ -809,14 +912,36 @@ export function EditorPane({
           snap.end > snap.start &&
           countWords(snap.valueSnapshot.slice(snap.start, snap.end)) > 0,
       );
-      // 固定項目：排版、版本、刪稿暫存、符號列開關（共 4 個），有選取時再加「移到刪稿暫存」。
-      // 與上面 extraMenuItems 的項目數一致。
-      return 4 + (hasSel ? 1 : 0);
+      // 固定項目：排版、版本、刪稿暫存、符號列開關（共 4 個）；
+      // 橫拿打字以外再加「記靈感」，有選取時再加「移到刪稿暫存」。與上面 extraMenuItems 的項目數一致。
+      return 4 + (quickIdeaAvailable ? 1 : 0) + (hasSel ? 1 : 0);
     },
   });
   onUserEditRef.current = () => {
+    userTouchedRef.current = true;
     if (formatTools.hasSnapshot) formatTools.dismissNotice();
   };
+  // WO-147：defaultValue 不再每次重畫都跟著變。使用者還沒動過這章、但存著的字被別處改了時，補上畫面（等同原本 defaultValue 的效果）。
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || userTouchedRef.current || isComposingRef.current) return;
+    if (el.value !== chapterText && document.activeElement !== el) el.value = chapterText;
+  }, [chapterText, ref]);
+  // WO-144：選單與記入畫面都關了，才結束保護階段（進過記靈感就丟掉暫緩的位置寫入，否則補寫）
+  // 進過記靈感的話，面板關閉後保護再延續一小段（等鍵盤收合、可視區穩定，或使用者主動輸入）
+  const quickIdeaTailCancelRef = useRef<() => void>(() => {});
+  useEffect(() => {
+    const guard = quickIdeaGuardRef.current;
+    quickIdeaTailCancelRef.current();
+    settleQuickIdeaSession(guard, {
+      menuOpen: formatTools.isOpen,
+      quickIdeaOpen,
+    });
+    quickIdeaTailCancelRef.current = startTailWatch(guard);
+  }, [formatTools.isOpen, quickIdeaOpen]);
+  useEffect(() => () => quickIdeaTailCancelRef.current(), []);
+  const beginQuickIdeaMenuSession = () =>
+    quickIdeaGuardRef.current.beginMenu(keyboard.landscape);
 
   const [landscapeExitState, setLandscapeExitState] = useState(INITIAL_LANDSCAPE_EXIT_STATE);
   const landscapeExitTimerRef = useRef<number | null>(null);
@@ -1191,8 +1316,15 @@ export function EditorPane({
     el.addEventListener('keydown', stopSettle);
     el.addEventListener('input', stopSettle);
     el.addEventListener('pointerdown', stopSettle);
+    // WO-147 M4：選取一直在變（打字每個字都會動）時，合併成約 500 毫秒記一次，
+    // 不每次都讀 scrollHeight 強迫瀏覽器重新排版。離開、失焦、關頁仍會當場記。
+    let selectionTimer = 0;
     const onSelection = () => {
-      if (document.activeElement === el) saveWritePlaceRef.current(true);
+      if (document.activeElement !== el || selectionTimer) return;
+      selectionTimer = window.setTimeout(() => {
+        selectionTimer = 0;
+        if (document.activeElement === el) saveWritePlaceRef.current(true);
+      }, WRITE_PLACE_SELECTION_MS);
     };
     const onPageHide = () => saveWritePlaceRef.current();
     document.addEventListener('pointerdown', onPointerDown, true);
@@ -1207,6 +1339,7 @@ export function EditorPane({
       el.removeEventListener('input', stopSettle);
       el.removeEventListener('pointerdown', stopSettle);
       document.removeEventListener('selectionchange', onSelection);
+      window.clearTimeout(selectionTimer);
       window.removeEventListener('pagehide', onPageHide);
     };
   }, [ref]);
@@ -1402,10 +1535,26 @@ export function EditorPane({
           <span className="view-cards-label">{VIEW_CARDS_BUTTON}</span>
         </button>
         {!focusMode ? (
+          <button
+            type="button"
+            className="quick-idea-button"
+            aria-label={QUICK_IDEA_OPEN_LABEL}
+            aria-haspopup="dialog"
+            aria-expanded={quickIdeaOpen}
+            // 不搶走正文焦點，也不打斷正在組的字
+            onPointerDown={(event) => keepBodyFocusOnPointerDown(ref.current, event)}
+            onClick={openQuickIdea}
+            data-testid="quick-idea-open-topbar"
+          >
+            <LightbulbIcon size={20} />
+          </button>
+        ) : null}
+        {!focusMode ? (
           <FormatMoreButton
             tools={formatTools}
             className="format-more-button"
             testId="format-more-topbar"
+            onBeforeOpen={beginQuickIdeaMenuSession}
             onPointerDown={captureMenuSelection}
           />
         ) : null}
@@ -1485,6 +1634,7 @@ export function EditorPane({
           tools={formatTools}
           className="format-more-floating"
           testId="format-more-landscape"
+          onBeforeOpen={beginQuickIdeaMenuSession}
           onPointerDown={captureMenuSelection}
         />
       ) : null}
@@ -1499,8 +1649,11 @@ export function EditorPane({
           onDismiss={() => actions.clearVersionRestoreUndo()}
         />
       ) : null}
-      {!focusMode && (trashNotice || showSelectionNotice) ? (
+      {!focusMode && (trashNotice || showSelectionNotice || quickIdeaNotice) ? (
         <div className="trash-corner-stack">
+          {quickIdeaNotice ? (
+            <QuickIdeaNotice onView={handleQuickIdeaView} onDismiss={() => setQuickIdeaNotice(null)} />
+          ) : null}
           {trashNotice ? (
             <TrashCornerNotice
               message={trashNotice.message}
@@ -1516,6 +1669,13 @@ export function EditorPane({
           ) : null}
         </div>
       ) : null}
+      <QuickIdeaSheet
+        open={quickIdeaOpen && !focusMode}
+        bookTitle={project?.title ?? ''}
+        layoutMode={layoutMode}
+        onClose={() => setQuickIdeaOpen(false)}
+        onSave={handleQuickIdeaSave}
+      />
       <TrashSheet
         open={trashOpen && !focusMode}
         items={trashItems}
@@ -1556,7 +1716,7 @@ export function EditorPane({
           .filter(Boolean)
           .join(' ')}
         data-testid="writing-input"
-        defaultValue={chapter.content ?? ''}
+        defaultValue={openingText}
         name="jiufang-manuscript"
         inputMode="text"
         spellCheck={false}
@@ -1578,7 +1738,13 @@ export function EditorPane({
           setFocused(true);
           saveWritePlaceNow(true);
         }}
-        onScroll={() => saveWritePlaceNow()}
+        onTouchStart={() => quickIdeaGuardRef.current.userInput()}
+        onWheel={() => quickIdeaGuardRef.current.userInput()}
+        onKeyDown={() => quickIdeaGuardRef.current.userInput()}
+        onScroll={() => {
+          // WO-144：記靈感的選單／記入畫面期間，鍵盤收起等造成的捲動不寫閱讀位置
+          persistScrollPlace(quickIdeaGuardRef.current, () => saveWritePlaceNow());
+        }}
         onCompositionStart={() => {
           isComposingRef.current = true;
           compositionQueue.startComposition();
@@ -1601,9 +1767,14 @@ export function EditorPane({
             clearPendingComposition();
           }
           const el = ref.current;
-          if (el) actions.rememberPlace(projectId, chapter.id, el.selectionStart ?? 0);
-          // 失焦當下不改記住的鍵盤狀態（切頁也會失焦）；真正離開時以按下當下為準
-          saveWritePlaceNow(typingAtPointerRef.current);
+          // WO-144：記靈感畫面開著時，焦點移到記入欄造成的失焦不寫游標與閱讀位置
+          persistPlaceOnBodyBlur(quickIdeaGuardRef.current, {
+            remember: () => {
+              if (el) actions.rememberPlace(projectId, chapter.id, el.selectionStart ?? 0);
+            },
+            // 失焦當下不改記住的鍵盤狀態（切頁也會失焦）；真正離開時以按下當下為準
+            save: () => saveWritePlaceNow(typingAtPointerRef.current),
+          });
         }}
       />
       <HalfWidthBubble controller={halfWidth} />
@@ -1621,7 +1792,7 @@ export function EditorPane({
           <span className="status-cluster">
             <span data-testid="chapter-word-count">
               本章字數：
-              {countWords(chapter.content ?? '')}
+              {chapterWordCount}
             </span>
             {chapter.progress && <StatusBadge code={chapter.progress} />}
           </span>

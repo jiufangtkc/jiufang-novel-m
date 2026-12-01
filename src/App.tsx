@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { DailyWriteArrival } from './components/DailyWriteArrival';
 import { Toast } from './components/Toast';
 import { LayoutProvider } from './layout';
 import { HomeScreen } from './screens/HomeScreen';
@@ -41,6 +42,7 @@ export function App() {
       <LayoutProvider>
         <BrowserRouter>
           <WhatsNewProvider>
+            <DailyWriteArrival />
             <div className="app-shell">
               <Routes>
                 <Route path="/" element={<HomeScreen />} />
