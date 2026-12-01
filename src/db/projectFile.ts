@@ -607,6 +607,69 @@ function buildTree(rows: Record<string, unknown>[]): ChapterNode[] {
   return roots;
 }
 
+/** 只有代號與上下層關係的章樹（不含正文）。 */
+export interface ChapterIdNode {
+  id: string;
+  children: ChapterIdNode[];
+}
+
+/**
+ * WO-147 M3：只讀章的代號與上下層（id、parent_id、sort_order），不讀正文、不讀卡片與其他資料。
+ * 樹的形狀與排序規則與 buildTree 相同。
+ */
+export function readChapterIdTree(sql: Sql): ChapterIdNode[] {
+  const rows = sql.select('SELECT id, parent_id, sort_order FROM chapters ORDER BY sort_order, id');
+  const ordered = [...rows].sort((a, b) => num(a.sort_order) - num(b.sort_order));
+  const nodes = new Map<string, ChapterIdNode>();
+  for (const row of ordered) nodes.set(text(row.id), { id: text(row.id), children: [] });
+  const roots: ChapterIdNode[] = [];
+  for (const row of ordered) {
+    const node = nodes.get(text(row.id));
+    if (!node) continue;
+    const parent = row.parent_id == null ? '' : text(row.parent_id);
+    if (parent && nodes.has(parent)) nodes.get(parent)?.children.push(node);
+    else roots.push(node);
+  }
+  return roots;
+}
+
+/** WO-147 M3：只把指定的幾個章（連同底下的子章）完整讀出來，依 rootIds 的順序回傳。 */
+export function readChapterSubtrees(
+  sql: Sql,
+  idTree: readonly ChapterIdNode[],
+  rootIds: readonly string[],
+): ChapterNode[] {
+  if (rootIds.length === 0) return [];
+  const byId = new Map<string, ChapterIdNode>();
+  const index = (nodes: readonly ChapterIdNode[]) => {
+    for (const node of nodes) {
+      byId.set(node.id, node);
+      index(node.children);
+    }
+  };
+  index(idTree);
+  const wanted: string[] = [];
+  const collect = (node: ChapterIdNode) => {
+    wanted.push(node.id);
+    node.children.forEach(collect);
+  };
+  for (const id of rootIds) {
+    const node = byId.get(id);
+    if (node) collect(node);
+  }
+  const rows: Record<string, unknown>[] = [];
+  for (let i = 0; i < wanted.length; i += 300) {
+    const part = wanted.slice(i, i + 300);
+    rows.push(...sql.select(`SELECT * FROM chapters WHERE id IN (${part.map(() => '?').join(',')})`, part));
+  }
+  const built = buildTree(rows);
+  const rootById = new Map(built.map((node) => [node.id, node] as const));
+  return rootIds.flatMap((id) => {
+    const node = rootById.get(id);
+    return node ? [node] : [];
+  });
+}
+
 /** 全書字數（含卷章幕名稱），與寫作頁、首頁、統計同一套算法。 */
 export function treeWordCount(nodes: readonly ChapterNode[]): number {
   return countBookWords(nodes);

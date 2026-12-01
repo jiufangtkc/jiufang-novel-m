@@ -1,5 +1,5 @@
 import type { ChapterNode } from '../data/demo';
-import { countBodyWords } from './wordCount';
+import { hasBodyWords } from './wordCount';
 
 /**
  * WO-98：寫作頁頁首「已經 N 天沒存檔了」的判定。
@@ -55,5 +55,6 @@ export function staleSaveDays(input: StaleSaveInput): number | null {
 
 /** 全書有沒有任何正文（只算章與幕的正文，不算名稱）。空稿子沒有東西可存，不提醒。 */
 export function hasBodyText(nodes: readonly ChapterNode[]): boolean {
-  return nodes.some((node) => countBodyWords(node) > 0);
+  // WO-147：見到第一個會計字的字就停，不把整卷整章數完。
+  return nodes.some((node) => hasBodyWords(node));
 }

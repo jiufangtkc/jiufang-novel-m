@@ -1,7 +1,7 @@
 import type { ChapterNode } from '../data/demo';
 import type { DailyWriteWritable, DailyWriteWorkRecord } from './dailyWriteMeta';
 import { readDailyWriteData } from './dailyWriteMeta';
-import { readFileProject } from './projectFile';
+import { readChapterIdTree, readChapterSubtrees, readFileProject, type ChapterIdNode } from './projectFile';
 import type { Sql } from './sql';
 
 /**
@@ -20,12 +20,26 @@ import type { Sql } from './sql';
 /** 日日寫收下時產生的章 id 標記（見 dailyWriteApply.ts：`<書鍵>-dw-<時間>-<序號>`）。 */
 const DW_ID_MARK = '-dw-';
 
-function collectIds(nodes: readonly ChapterNode[], into = new Set<string>()): Set<string> {
+interface IdNode {
+  id: string;
+  children?: readonly IdNode[];
+}
+
+function collectIds(nodes: readonly IdNode[], into = new Set<string>()): Set<string> {
   for (const node of nodes) {
     into.add(node.id);
     if (node.children?.length) collectIds(node.children, into);
   }
   return into;
+}
+
+function findNode(nodes: readonly ChapterNode[], id: string): ChapterNode | null {
+  for (const node of nodes) {
+    if (node.id === id) return node;
+    const inner = node.children ? findNode(node.children, id) : null;
+    if (inner) return inner;
+  }
+  return null;
 }
 
 export function reconcileDailyWriteOnSave(
@@ -42,15 +56,24 @@ export function reconcileDailyWriteOnSave(
   if (knownChapterIds) {
     // 第二輪返工：同一篇連傳多次時，紀錄只指向最新章，較早的日日寫章也要保住。
     // 除了紀錄指到的章，稿內 id 含日日寫標記（-dw-）、本分頁從沒看過、本次目錄又沒有的章，一併補回。
-    const stored = readFileProject(sql).tree;
-    const restored: ChapterNode[] = [];
+    // WO-147 M3：先只讀章的代號與上下層（不讀正文），找出要補回的章；真的有才把那幾章完整讀出來。
+    let stored: readonly ChapterIdNode[];
+    let fullTree: ChapterNode[] | null = null;
+    try {
+      stored = readChapterIdTree(sql);
+    } catch {
+      // 讀不到精簡目錄（很舊的檔案）就退回完整讀取，行為與 0.12.0 相同。
+      fullTree = readFileProject(sql).tree;
+      stored = fullTree as unknown as ChapterIdNode[];
+    }
+    const restoredIds: string[] = [];
     const recordTargets = new Set(current.records.map((r) => r.latestChapterId).filter(Boolean));
-    const consider = (node: ChapterNode) => {
+    const consider = (node: ChapterIdNode) => {
       if (present.has(node.id) || knownChapterIds.has(node.id)) return;
-      restored.push(node);
+      restoredIds.push(node.id);
       collectIds([node], present);
     };
-    const walk = (nodes: readonly ChapterNode[]) => {
+    const walk = (nodes: readonly ChapterIdNode[]) => {
       for (const node of nodes) {
         if (
           !present.has(node.id) &&
@@ -65,7 +88,15 @@ export function reconcileDailyWriteOnSave(
     };
     // 依稿內原本的出現順序補回（先收到的在前），紀錄指到的章與 -dw- 章一視同仁。
     walk(stored);
-    if (restored.length > 0) nextTree = [...tree, ...restored];
+    if (restoredIds.length > 0) {
+      const restored = fullTree
+        ? restoredIds.flatMap((id) => {
+            const found = findNode(fullTree!, id);
+            return found ? [found] : [];
+          })
+        : readChapterSubtrees(sql, stored, restoredIds);
+      if (restored.length > 0) nextTree = [...tree, ...restored];
+    }
   }
 
   const kept: DailyWriteWorkRecord[] = current.records.filter(

@@ -88,7 +88,7 @@ import {
   type TrashItem,
   type TrashPutBackPlan,
 } from '../domain/trash';
-import { countWords } from '../domain/wordCount';
+import { countWords, createWordCountTracker } from '../domain/wordCount';
 import { versionsForChapter, type ManuscriptVersion } from '../domain/manuscriptVersions';
 import {
   VERSION_EVICTED_HINT,
@@ -202,6 +202,9 @@ export function resolveVersionRestoreToast(outcome: VersionRestoreOutcome): stri
   return null;
 }
 
+/** WO-147 M4：游標一直在動時，記住寫作位置合併成約這麼久一次（毫秒）。 */
+export const WRITE_PLACE_SELECTION_MS = 500;
+
 export function EditorPane({
   projectId,
   chapter,
@@ -224,6 +227,19 @@ export function EditorPane({
   const [focused, setFocused] = useState(false);
   const keyboard = useWritingKeyboard(focused);
   const keyboardOpen = keyboard.compact;
+  // WO-147 H3：本章字數記住上次的數字，只依這次改動加減；defaultValue 只在開章時給一次。
+  const chapterKey = `${projectId}/${chapter.id}`;
+  const chapterText = chapter.content ?? '';
+  const wordTrackerRef = useRef<ReturnType<typeof createWordCountTracker> | null>(null);
+  if (!wordTrackerRef.current) wordTrackerRef.current = createWordCountTracker();
+  const chapterWordCount = wordTrackerRef.current.read(chapterKey, chapterText);
+  const openTextRef = useRef<{ key: string; text: string } | null>(null);
+  const userTouchedRef = useRef(false);
+  if (!openTextRef.current || openTextRef.current.key !== chapterKey) {
+    openTextRef.current = { key: chapterKey, text: chapterText };
+    userTouchedRef.current = false;
+  }
+  const openingText = openTextRef.current.text;
   const onUserEditRef = useRef<(() => void) | null>(null);
   const onTrashCaptureRef = useRef<((payload: TrashCapturePayload) => string | null) | null>(null);
   const onTrashUndoRef = useRef<((itemId: string) => void) | null>(null);
@@ -902,8 +918,15 @@ export function EditorPane({
     },
   });
   onUserEditRef.current = () => {
+    userTouchedRef.current = true;
     if (formatTools.hasSnapshot) formatTools.dismissNotice();
   };
+  // WO-147：defaultValue 不再每次重畫都跟著變。使用者還沒動過這章、但存著的字被別處改了時，補上畫面（等同原本 defaultValue 的效果）。
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || userTouchedRef.current || isComposingRef.current) return;
+    if (el.value !== chapterText && document.activeElement !== el) el.value = chapterText;
+  }, [chapterText, ref]);
   // WO-144：選單與記入畫面都關了，才結束保護階段（進過記靈感就丟掉暫緩的位置寫入，否則補寫）
   // 進過記靈感的話，面板關閉後保護再延續一小段（等鍵盤收合、可視區穩定，或使用者主動輸入）
   const quickIdeaTailCancelRef = useRef<() => void>(() => {});
@@ -1293,8 +1316,15 @@ export function EditorPane({
     el.addEventListener('keydown', stopSettle);
     el.addEventListener('input', stopSettle);
     el.addEventListener('pointerdown', stopSettle);
+    // WO-147 M4：選取一直在變（打字每個字都會動）時，合併成約 500 毫秒記一次，
+    // 不每次都讀 scrollHeight 強迫瀏覽器重新排版。離開、失焦、關頁仍會當場記。
+    let selectionTimer = 0;
     const onSelection = () => {
-      if (document.activeElement === el) saveWritePlaceRef.current(true);
+      if (document.activeElement !== el || selectionTimer) return;
+      selectionTimer = window.setTimeout(() => {
+        selectionTimer = 0;
+        if (document.activeElement === el) saveWritePlaceRef.current(true);
+      }, WRITE_PLACE_SELECTION_MS);
     };
     const onPageHide = () => saveWritePlaceRef.current();
     document.addEventListener('pointerdown', onPointerDown, true);
@@ -1309,6 +1339,7 @@ export function EditorPane({
       el.removeEventListener('input', stopSettle);
       el.removeEventListener('pointerdown', stopSettle);
       document.removeEventListener('selectionchange', onSelection);
+      window.clearTimeout(selectionTimer);
       window.removeEventListener('pagehide', onPageHide);
     };
   }, [ref]);
@@ -1685,7 +1716,7 @@ export function EditorPane({
           .filter(Boolean)
           .join(' ')}
         data-testid="writing-input"
-        defaultValue={chapter.content ?? ''}
+        defaultValue={openingText}
         name="jiufang-manuscript"
         inputMode="text"
         spellCheck={false}
@@ -1761,7 +1792,7 @@ export function EditorPane({
           <span className="status-cluster">
             <span data-testid="chapter-word-count">
               本章字數：
-              {countWords(chapter.content ?? '')}
+              {chapterWordCount}
             </span>
             {chapter.progress && <StatusBadge code={chapter.progress} />}
           </span>

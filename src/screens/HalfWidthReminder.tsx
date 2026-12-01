@@ -19,6 +19,7 @@ import {
   markAtCaret,
   type HalfWidthMark,
 } from '../domain/halfWidthPunct';
+import { visibleTextWindow } from '../editor/caretLayout';
 import { createHalfWidthScanner, type HalfWidthScanner } from '../editor/halfWidthScanner';
 import './halfWidth.css';
 import {
@@ -115,7 +116,12 @@ export function useHalfWidthReminder({
 }): HalfWidthController {
   const overlayRef = useRef<HTMLDivElement>(null);
   const marksRef = useRef<HalfWidthMark[]>([]);
-  const spansRef = useRef<HTMLSpanElement[]>([]);
+  const spansRef = useRef<Map<number, HTMLSpanElement>>(new Map());
+  /** 目前畫出來的那一段（字元範圍與高度）。 */
+  const windowRef = useRef<{ start: number; end: number; top: number; bottom: number } | null>(null);
+  const innerRef = useRef<HTMLDivElement | null>(null);
+  /** 還在打字、舊底線已不準：疊層先藏起來，停筆檢查完才重畫。 */
+  const typingRef = useRef(false);
   const scannerRef = useRef<HalfWidthScanner | null>(null);
   const [count, setCount] = useState(0);
   const [typing, setTyping] = useState(false);
@@ -143,9 +149,11 @@ export function useHalfWidthReminder({
     const textarea = textareaRef.current;
     if (!overlay || !textarea) return;
     const marks = enabledRef.current ? marksRef.current : [];
-    spansRef.current = [];
+    spansRef.current = new Map();
+    windowRef.current = null;
     if (marks.length === 0 || textarea.clientWidth <= 0) {
       overlay.replaceChildren();
+      innerRef.current = null;
       overlay.style.display = 'none';
       return;
     }
@@ -162,22 +170,31 @@ export function useHalfWidthReminder({
     overlay.style.width = `${textarea.clientWidth}px`;
     overlay.style.height = `${textarea.clientHeight}px`;
     const text = textarea.value;
+    // WO-147：只畫畫面看得到的那一段（上下各多留約一屏），整章的底線不再整份重畫。
+    const view = visibleTextWindow(textarea);
+    windowRef.current = view;
     const nodes: Node[] = [];
-    let last = 0;
+    let last = view.start;
     for (const mark of marks) {
       if (mark.start < last || mark.end > text.length) continue;
+      if (mark.start >= view.end) break;
+      if (mark.end > view.end) continue;
       if (mark.start > last) nodes.push(document.createTextNode(text.slice(last, mark.start)));
       const span = document.createElement('span');
       span.className = 'half-width-mark';
       span.textContent = text.slice(mark.start, mark.end);
-      spansRef.current.push(span);
+      spansRef.current.set(mark.start, span);
       nodes.push(span);
       last = mark.end;
     }
     // 結尾補一個零寬字，正文最後是換行時，疊層也能捲到同一個高度。
-    nodes.push(document.createTextNode(`${text.slice(last)}\u200b`));
-    overlay.replaceChildren(...nodes);
-    overlay.scrollTop = textarea.scrollTop;
+    nodes.push(document.createTextNode(`${text.slice(last, view.end)}\u200b`));
+    const inner = document.createElement('div');
+    inner.replaceChildren(...nodes);
+    innerRef.current = inner;
+    inner.style.transform = `translateY(${view.top - textarea.scrollTop}px)`;
+    overlay.replaceChildren(inner);
+    overlay.scrollTop = 0;
   }, [textareaRef]);
 
   const placeBubble = useCallback(() => {
@@ -194,8 +211,7 @@ export function useHalfWidthReminder({
       return;
     }
     const mark = markAtCaret(marksRef.current, start);
-    const index = mark ? marksRef.current.indexOf(mark) : -1;
-    const span = index >= 0 ? spansRef.current[index] : undefined;
+    const span = mark ? spansRef.current.get(mark.start) : undefined;
     const overlay = overlayRef.current;
     if (!mark || !span || !overlay) {
       setBubble(null);
@@ -224,6 +240,7 @@ export function useHalfWidthReminder({
   useEffect(() => {
     const textarea = textareaRef.current;
     marksRef.current = [];
+    typingRef.current = false;
     setResult(null);
     setBubble(null);
     setTyping(false);
@@ -232,17 +249,21 @@ export function useHalfWidthReminder({
       read: () => textarea.value,
       onScan: (marks) => {
         marksRef.current = marks;
+        typingRef.current = false;
         setCount(marks.length);
         setTyping(false);
         paint();
       },
       onShift: (marks) => {
         // 還沒停筆：只把舊底線跟著平移，不重新檢查。
+        // WO-147：打字中不重畫整章底線；舊底線已經對不準，疊層先藏起來（不重建任何節點），停筆檢查完才畫。
         marksRef.current = marks;
-        setTyping(true);
-        setBubble(null);
-        setResult(null);
-        paint();
+        typingRef.current = true;
+        const overlay = overlayRef.current;
+        if (overlay && overlay.style.display !== 'none') overlay.style.display = 'none';
+        setTyping((value) => (value ? value : true));
+        setBubble((value) => (value ? null : value));
+        setResult((value) => (value ? null : value));
       },
     });
     scannerRef.current = scanner;
@@ -254,10 +275,23 @@ export function useHalfWidthReminder({
       setBubble(null);
     };
     const onCompositionEnd = () => scanner.compositionEnd();
+    let scrollFrame = 0;
     const onScroll = () => {
-      const overlay = overlayRef.current;
-      if (overlay) overlay.scrollTop = textarea.scrollTop;
-      setBubble(null);
+      const view = windowRef.current;
+      const inner = innerRef.current;
+      if (view && inner && !typingRef.current) {
+        inner.style.transform = `translateY(${view.top - textarea.scrollTop}px)`;
+        // 捲出已畫的那一段，才（合併成一次）換畫新的一段。
+        const outside =
+          textarea.scrollTop < view.top || textarea.scrollTop + textarea.clientHeight > view.bottom;
+        if (outside && !scrollFrame) {
+          scrollFrame = requestAnimationFrame(() => {
+            scrollFrame = 0;
+            if (!typingRef.current) paint();
+          });
+        }
+      }
+      setBubble((value) => (value ? null : value));
     };
     const onKeyUp = (event: KeyboardEvent) => {
       if (NAV_KEYS.has(event.key) && !event.isComposing) placeBubble();
@@ -277,6 +311,7 @@ export function useHalfWidthReminder({
     textarea.addEventListener('click', onClick);
     textarea.addEventListener('blur', onBlur);
     return () => {
+      cancelAnimationFrame(scrollFrame);
       scanner.cancel();
       if (scannerRef.current === scanner) scannerRef.current = null;
       textarea.removeEventListener('input', onInput);
@@ -297,7 +332,7 @@ export function useHalfWidthReminder({
 
   // 字級、版面、專注模式、開關改了，或正文框大小改了，就重畫一次底線位置。
   useLayoutEffect(() => {
-    paint();
+    if (!typingRef.current) paint();
     setBubble(null);
   }, [paint, enabled, focusMode, bodyFontScale, layoutMode]);
 
@@ -306,19 +341,25 @@ export function useHalfWidthReminder({
     if (!textarea) return undefined;
     let frame = 0;
     const later = () => {
+      // 打字中不重畫（停筆檢查完會畫）。
+      if (typingRef.current) return;
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => paint());
+    };
+    // WO-147：只有正文框自己的動畫結束才重畫；畫面上其他動畫（面板、按鈕）結束不再整章重畫。
+    const onTransitionEnd = (event: Event) => {
+      if (event.target === textarea) later();
     };
     const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(later) : null;
     observer?.observe(textarea);
     window.addEventListener('resize', later);
-    document.addEventListener('transitionend', later);
+    document.addEventListener('transitionend', onTransitionEnd);
     void document.fonts?.ready.then(later);
     return () => {
       cancelAnimationFrame(frame);
       observer?.disconnect();
       window.removeEventListener('resize', later);
-      document.removeEventListener('transitionend', later);
+      document.removeEventListener('transitionend', onTransitionEnd);
     };
   }, [paint, textareaRef]);
 
