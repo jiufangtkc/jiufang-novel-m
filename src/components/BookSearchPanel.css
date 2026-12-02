@@ -83,9 +83,18 @@ html[data-layout="phone-landscape"] .write-layout.is-searching .landscape-focus-
   display: none !important;
 }
 
-/* 寬版左欄頂端「目錄｜搜尋」切換（只在寬版出現） */
+/*
+ * 左欄頂端「目錄｜大綱｜搜尋」切換。
+ * WO-148：三個分頁在手機直拿、手機橫拿、中等、寬版都並列；窄版點「搜尋」就在目錄區塊內顯示同一個全書搜尋，
+ * 各版面原本的搜尋入口（頁首放大鏡、浮動鈕）照舊。
+ */
 .tree-search-tabs {
-  display: none;
+  display: flex;
+  gap: 4px;
+  padding: 4px 8px 8px;
+  background: var(--writing-surround);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
 }
 
 html[data-layout="wide"] .tree-search-tabs {
@@ -717,6 +726,12 @@ html[data-layout="phone-portrait"] .search-thumb-nav {
 .book-search-panel.is-compact .book-search-results {
   flex: 0 0 auto;
   overflow: visible;
+}
+
+/* WO-148：手機橫拿在目錄區塊內搜尋時，面板放在直向排列的目錄區塊裡，要允許縮到比內容矮，才捲得動、「取代全部」不被切掉 */
+.book-search-panel.is-left.is-compact {
+  min-height: 0;
+  max-height: 100%;
 }
 
 .book-search-panel.is-compact .book-search-dock {

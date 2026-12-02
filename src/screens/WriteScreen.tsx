@@ -36,7 +36,7 @@ import {
 import { createScene } from '../domain/outline';
 import { PROGRESS_ORDER, progressLabel } from '../domain/labels';
 import { findNode, updateNode, type ChapterNode } from '../data/demo';
-import { readLiveDraftFromEditor } from '../editor/liveDraft';
+import { flushLiveDraftNow, readLiveDraftFromEditor } from '../editor/liveDraft';
 import {
   CARDS_PANEL_ARIA,
   CHAPTER_NOT_FOUND,
@@ -95,7 +95,19 @@ import {
   treeMovedToast,
   treeSelectedHint,
 } from '../copy/userFacing';
-import { CloseIcon, ListTreeIcon } from '../components/Icons';
+import { BookOutlineIcon, CloseIcon, ListTreeIcon } from '../components/Icons';
+import { OUTLINE_ORGANIZE, OUTLINE_TAB } from '../copy/outlineCopy';
+import { OutlinePane } from './OutlinePane';
+import {
+  isTreeVisible,
+  loadTreeTab,
+  saveTreeTab,
+  sessionStoreOrNull,
+  shouldCloseOverlayOnChapterChange,
+  shouldMountOutline,
+  tabAfterSearchLeft,
+  type LeftTab,
+} from './treeTab';
 import { BookSearchPanel } from '../components/BookSearchPanel';
 import { SearchIcon } from '../components/BookSearchPanelParts';
 import { useBookSearch } from '../components/BookSearchPanelState';
@@ -156,8 +168,12 @@ export function WriteScreen() {
     return () => setHasBody(true);
   }, [chapterId, setHasBody]);
   // 目錄若是浮在正文上暫時打開的，選好章就收起來，讓出整個正文
+  // WO-148：只有「真的換章」才收；重新掛載（例如從檔案頁回來）第一次執行前後章相同，不收。
+  const previousChapterRef = useRef(chapterId);
   useEffect(() => {
-    if (chapterId && panelOverlay === 'left') closePanel('left');
+    const previous = previousChapterRef.current;
+    previousChapterRef.current = chapterId;
+    if (shouldCloseOverlayOnChapterChange(previous, chapterId, panelOverlay === 'left')) closePanel('left');
     // 只在換章時處理
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chapterId]);
@@ -202,10 +218,54 @@ export function WriteScreen() {
   const restoringDeletedIdsRef = useRef(new Set<string>());
   nodesRef.current = project?.nodes ?? [];
   // WO-63：全書搜尋。放在寫作頁，換章不會不見；離開寫作頁就一起清掉。
-  const search = useBookSearch(project, chapterId);
+  // WO-148：目錄區塊現在看不看得到（依既有版面規則：手機直拿選章後被正文取代；
+  // 橫拿與中等沒選章時是整頁、選章後是抽屜；寬版看左欄開關）。
+  const treeVisible = isTreeVisible(layoutMode, Boolean(chapterId), sidePanels.left);
+  const search = useBookSearch(project, chapterId, treeVisible);
   const searchInLeft = search.open && search.side === 'left';
 
   const showOrganize = organizing;
+
+  // WO-148：左側目錄區塊停在「目錄」還是「大綱」。記在 sessionStorage，從正文返回時不會掉回錯誤的分頁。
+  const [tabState, setTabState] = useState<{ projectId: string; tab: LeftTab }>(() => ({
+    projectId,
+    tab: loadTreeTab(sessionStoreOrNull(), projectId),
+  }));
+  const leftTab: LeftTab =
+    tabState.projectId === projectId ? tabState.tab : loadTreeTab(sessionStoreOrNull(), projectId);
+  // 從大綱按「整理目錄」進來的，整理完要回到大綱。
+  const [organizeFromOutline, setOrganizeFromOutline] = useState(false);
+  // 大綱只在目錄區塊真的看得到時才掛載（不是隱藏）：目錄收起、被正文取代時整個卸載，不再算字數與預覽。
+  // 記住的分頁（leftTab）不因此改變。
+  const showOutline = shouldMountOutline({ treeVisible, organizing: showOrganize, searchInLeft, tab: leftTab });
+  const shownTab: LeftTab = searchInLeft ? 'search' : leftTab === 'outline' ? 'outline' : 'tree';
+  // 回到目錄區塊（或重新掛載大綱）時，先把正文還沒送出的字交出去，大綱才是最新的。
+  useEffect(() => {
+    if (showOutline) flushLiveDraftNow();
+  }, [showOutline]);
+  // 記住的分頁是「搜尋」：回到寫作頁時（例如從檔案頁回來）目錄區塊停在搜尋，輸入欄是空的。只還原一次。
+  const searchRestored = useRef(false);
+  useEffect(() => {
+    if (searchRestored.current || !treeVisible) return;
+    searchRestored.current = true;
+    if (leftTab === 'search' && !search.open) search.openSearchInTree();
+    // 只在第一次看得到目錄時還原
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [treeVisible]);
+  // 目錄區塊裡的搜尋不再顯示（點結果進正文、換成目錄／大綱分頁、目錄被收起）後，記憶改回目錄；
+  // 沒顯示過（重新掛載、還原前）不動記憶。
+  const searchWasInLeft = useRef(false);
+  useEffect(() => {
+    const next = tabAfterSearchLeft(leftTab, searchWasInLeft.current, searchInLeft);
+    searchWasInLeft.current = searchInLeft;
+    if (next !== leftTab) chooseLeftTab(next);
+    // 只看搜尋是否顯示在目錄區塊
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchInLeft]);
+  function chooseLeftTab(tab: LeftTab, persist = true) {
+    setTabState({ projectId, tab });
+    if (persist) saveTreeTab(sessionStoreOrNull(), projectId, tab);
+  }
 
   useEffect(() => {
     if (!undo) return;
@@ -414,6 +474,12 @@ export function WriteScreen() {
     if (layoutMode === 'medium' || layoutMode === 'phone-landscape') {
       closePanel('left');
     }
+  }
+
+  /** WO-148：大綱點標題 → 與目錄點章同一條路徑（記住位置、收起浮出的目錄，再進正文）。 */
+  function openFromOutline(id: string) {
+    remember(id);
+    navigate(`/p/${book.id}/write/${id}`);
   }
 
   function commit(
@@ -710,7 +776,7 @@ export function WriteScreen() {
         sidePanels.left ? 'tree-open' : 'tree-closed',
         sidePanels.right ? 'aside-open' : 'aside-closed',
         focusMode ? 'is-focus-mode' : '',
-        search.open ? `is-searching search-${search.side}` : '',
+        search.open ? (search.inTree ? 'is-tree-searching search-left' : `is-searching search-${search.side}`) : '',
       ]
         .filter(Boolean)
         .join(' ')}
@@ -736,7 +802,18 @@ export function WriteScreen() {
             <BookTitleButton title={book.title} onClick={() => rename.open(desktop ? 'inline' : 'sheet')} />
           )}
           {showOrganize ? (
-            <button type="button" className="button primary" data-testid="organize-done" onClick={() => setOrganizing(false)}>
+            <button
+              type="button"
+              className="button primary"
+              data-testid="organize-done"
+              onClick={() => {
+                setOrganizing(false);
+                if (organizeFromOutline) {
+                  setOrganizeFromOutline(false);
+                  chooseLeftTab('outline');
+                }
+              }}
+            >
               {TREE_DONE}
             </button>
           ) : (
@@ -760,10 +837,11 @@ export function WriteScreen() {
               type="button"
               role="tab"
               className="tree-search-tab"
-              aria-selected={!searchInLeft}
+              aria-selected={shownTab === 'tree'}
               data-testid="tree-tab-tree"
               onClick={() => {
                 if (searchInLeft) search.closeSearch();
+                chooseLeftTab('tree');
               }}
             >
               <ListTreeIcon size={16} />
@@ -773,17 +851,47 @@ export function WriteScreen() {
               type="button"
               role="tab"
               className="tree-search-tab"
-              aria-selected={searchInLeft}
+              aria-selected={shownTab === 'outline'}
+              data-testid="tree-tab-outline"
+              onClick={() => {
+                // 先把正文還沒送出的字交出去，大綱的字數與開頭預覽才是最新的。
+                flushLiveDraftNow();
+                if (searchInLeft) search.closeSearch();
+                chooseLeftTab('outline');
+              }}
+            >
+              <BookOutlineIcon size={16} />
+              {OUTLINE_TAB}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              className="tree-search-tab"
+              aria-selected={shownTab === 'search'}
               data-testid="tree-tab-search"
-              onClick={search.openSearch}
+              onClick={() => {
+                // 四種版面都在目錄區塊內顯示同一個全書搜尋（窄版原本的搜尋入口照舊）。
+                chooseLeftTab('search');
+                search.openSearchInTree();
+              }}
             >
               <SearchIcon size={16} />
               {BOOK_SEARCH_TAB_SEARCH}
             </button>
           </div>
         )}
-        {searchInLeft ? <BookSearchPanel search={search} variant="left" /> : null}
-        <div className="scroll-pane" ref={scrollRef} hidden={searchInLeft}>
+        {searchInLeft ? <BookSearchPanel search={search} variant="left" compact={layoutMode === 'phone-landscape'} /> : null}
+        {showOutline ? (
+          <div className="scroll-pane outline-scroll" data-testid="outline-scroll">
+            <OutlinePane
+              nodes={book.nodes}
+              onOpenNode={openFromOutline}
+              onToggleVolume={(id) => actions.toggleNode(book.id, id)}
+              onSaveSummary={(id, text) => actions.setSceneSummary(book.id, id, text)}
+            />
+          </div>
+        ) : null}
+        <div className="scroll-pane" ref={scrollRef} hidden={searchInLeft || showOutline}>
           <ChapterTree
             projectId={book.id}
             nodes={book.nodes}
@@ -861,6 +969,22 @@ export function WriteScreen() {
               </button>
             </div>
           </div>
+        ) : showOutline ? (
+          <div className="tree-tools outline-tools" data-testid="outline-tools">
+            <button
+              type="button"
+              className="button secondary"
+              data-testid="outline-organize"
+              onClick={() => {
+                // 切回「目錄」並進入既有的整理模式；整理完回到大綱。
+                setOrganizeFromOutline(true);
+                chooseLeftTab('tree', false);
+                setOrganizing(true);
+              }}
+            >
+              {OUTLINE_ORGANIZE}
+            </button>
+          </div>
         ) : (
           <div className="tree-tools" data-testid="tree-tools">
             <button type="button" className="button secondary" data-testid="organize-toggle" onClick={() => setOrganizing(true)}>
@@ -876,7 +1000,7 @@ export function WriteScreen() {
             </button>
           </div>
         )}
-        {showKeyboardHints && !showOrganize && !searchInLeft ? (
+        {showKeyboardHints && !showOrganize && !searchInLeft && !showOutline ? (
           <p className="hint tree-desktop-hint">{treeDesktopHint()}</p>
         ) : null}
       </section>

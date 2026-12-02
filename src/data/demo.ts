@@ -306,6 +306,34 @@ export function updateNode(
   });
 }
 
+/**
+ * WO-148：與 updateNode 結果相同，但只複製「從根到目標」那一條路徑；
+ * 沒有包含目標的分枝與兄弟節點維持原物件，找不到目標時回傳原陣列本身。
+ * （既有 updateNode 會把所有有子節點的節點都複製，其他功能依賴它，所以另外放一個。）
+ */
+export function updateNodeShared(
+  nodes: readonly ChapterNode[],
+  id: string,
+  updater: (node: ChapterNode) => ChapterNode,
+): readonly ChapterNode[] {
+  for (let index = 0; index < nodes.length; index += 1) {
+    const node = nodes[index]!;
+    let replacement: ChapterNode | null = null;
+    if (node.id === id) {
+      replacement = updater(node);
+    } else if (node.children) {
+      const children = updateNodeShared(node.children, id, updater);
+      if (children !== node.children) replacement = { ...node, children: children as ChapterNode[] };
+    }
+    if (replacement) {
+      const next = nodes.slice();
+      next[index] = replacement;
+      return next;
+    }
+  }
+  return nodes;
+}
+
 export function collectContents(nodes: readonly ChapterNode[]): string[] {
   const texts: string[] = [];
   for (const node of nodes) {

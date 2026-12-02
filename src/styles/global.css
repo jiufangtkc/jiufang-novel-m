@@ -1526,6 +1526,129 @@ html[data-pointer="touch"] .tree-inline-add { min-height: 44px; font-size: 14px;
 html[data-layout="phone-portrait"] .tree-inline-add,
 html[data-layout="phone-landscape"] .tree-inline-add { min-height: 44px; }
 .tree-pane.is-organizing .tree-inline-add-item { display: none; }
+
+/* ---------- WO-148：大綱（卷 → 章 → 幕，章名加摘要）。沿用 tree-pane 的縮排與主題變數。 ---------- */
+.outline-pane { padding: 4px 0 24px; }
+.outline-empty {
+  margin: 12px 16px;
+  color: var(--muted);
+  line-height: 1.6;
+}
+.outline-list { list-style: none; margin: 0; padding: 0; }
+.outline-row {
+  /* 層級由列的 inline style 覆寫（卷 0、章 1、幕 2）；這裡給預設值，變數才有正式定義。 */
+  --outline-depth: 0;
+  padding: 6px 12px 6px calc(12px + var(--outline-depth) * var(--tree-indent, 16px));
+  border-bottom: 1px solid var(--border);
+}
+.outline-row.type-folder { border-bottom-color: transparent; }
+.outline-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.outline-title {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+/* 章名最多換兩行，窄欄也不要截到認不出。 */
+.outline-title-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.outline-row.type-folder .outline-title-text { font-weight: 600; color: var(--folder); }
+.outline-words {
+  flex: none;
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.outline-summary {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+  padding: 6px 4px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.5;
+  text-align: left;
+  cursor: text;
+}
+/* 摘要最多顯示兩行。 */
+.outline-summary-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+/* 開頭預覽與「還沒寫摘要」用較淡的字色；預覽另外有朗讀用的前綴字，不只靠顏色分辨。 */
+.outline-summary.is-preview .outline-summary-text,
+.outline-summary.is-empty .outline-empty-text { color: var(--muted); }
+.outline-write-hint { color: var(--accent); font-size: 12px; }
+.outline-summary.is-empty .outline-empty-text + .outline-write-hint { margin-left: 8px; }
+.outline-summary.is-volume-entry { min-height: 32px; padding-top: 2px; padding-bottom: 2px; }
+.outline-title:focus-visible,
+.outline-summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+html[data-pointer="mouse"] .outline-title:hover,
+html[data-pointer="mouse"] .outline-summary:hover { background: var(--accent-soft); }
+html[data-pointer="mouse"] .outline-title { min-height: 32px; }
+html[data-pointer="mouse"] .outline-summary { min-height: 28px; font-size: 13px; padding-top: 3px; padding-bottom: 3px; }
+html[data-pointer="mouse"] .outline-summary.is-volume-entry { min-height: 24px; }
+/* 手機直拿、橫拿不論外觀設定選滑鼠或觸控，可點高度都至少 44px。 */
+html[data-layout="phone-portrait"] .outline-title,
+html[data-layout="phone-landscape"] .outline-title,
+html[data-layout="phone-portrait"] .outline-summary:not(.is-volume-entry),
+html[data-layout="phone-landscape"] .outline-summary:not(.is-volume-entry) { min-height: 44px; }
+.outline-editor { padding: 4px 0 2px; }
+.outline-input {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 3.6em;
+  padding: 8px;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  /* 16px 以上，iPhone 才不會因為點進欄位而自動放大畫面。 */
+  font-size: 16px;
+  line-height: 1.5;
+  resize: none;
+  scroll-margin-bottom: 24px;
+}
+.outline-limit {
+  margin: 4px 4px 0;
+  color: var(--muted);
+  font-size: 12px;
+}
 .recover-deleted {
   display: block;
   width: calc(100% - 24px);
