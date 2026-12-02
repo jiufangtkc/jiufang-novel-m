@@ -71,6 +71,8 @@ export interface ThumbNav {
 
 export interface BookSearchController {
   side: SearchSide;
+  /** WO-148：搜尋是在目錄區塊內（由「搜尋」分頁打開）顯示，而不是各版面原本的位置。 */
+  inTree: boolean;
   open: boolean;
   view: 'results' | 'editor';
   input: string;
@@ -94,6 +96,8 @@ export interface BookSearchController {
   listScroll: MutableRefObject<number>;
   bridgeRef: MutableRefObject<EditorBridge | null>;
   openSearch: () => void;
+  /** WO-148：在目錄區塊內打開搜尋（寬版本來就在左欄，與 openSearch 相同）。 */
+  openSearchInTree: () => void;
   closeSearch: () => void;
   setInput: (value: string, composing: boolean) => void;
   commitInput: (value: string) => void;
@@ -125,11 +129,22 @@ function applyToNodes(nodes: ChapterNode[], commits: readonly BodyCommit[]): Cha
   return next;
 }
 
-export function useBookSearch(project: DemoProject | null, chapterId: string | undefined): BookSearchController {
+/**
+ * @param treeVisible WO-148：目錄區塊目前是否看得到（由寫作頁依版面判斷）。
+ *   在目錄區塊內搜尋時，目錄看不到就收起搜尋；不給就沿用左欄是否打開。
+ */
+export function useBookSearch(
+  project: DemoProject | null,
+  chapterId: string | undefined,
+  treeVisible?: boolean,
+): BookSearchController {
   const navigate = useNavigate();
   const { actions, state } = useSample();
   const { mode, sidePanels, openPanel, closePanel, focusMode } = useLayout();
-  const side = sideOf(mode);
+  const nativeSide = sideOf(mode);
+  const [inTreeRaw, setInTreeRaw] = useState(false);
+  const inTree = inTreeRaw && nativeSide !== 'left';
+  const side: SearchSide = inTree ? 'left' : nativeSide;
   const bridgeRef = useRef<EditorBridge | null>(null);
   const listScroll = useRef(0);
   const seq = useRef(0);
@@ -209,6 +224,7 @@ export function useBookSearch(project: DemoProject | null, chapterId: string | u
     setMarks([]);
     setDone(null);
     setConfirmOpen(false);
+    setInTreeRaw(false);
     listScroll.current = 0;
     pending.current = false;
   }, []);
@@ -218,9 +234,9 @@ export function useBookSearch(project: DemoProject | null, chapterId: string | u
     if (!open) return;
     if (focusMode) closeSearch();
     else if (side === 'right' && (sidePanels.left || sidePanels.right)) closeSearch();
-    else if (side === 'left' && !sidePanels.left) closeSearch();
+    else if (side === 'left' && !(inTree && treeVisible !== undefined ? treeVisible : sidePanels.left)) closeSearch();
     else if (side === 'page' && view === 'editor' && !chapterId) closeSearch();
-  }, [open, focusMode, side, sidePanels.left, sidePanels.right, view, chapterId, closeSearch]);
+  }, [open, focusMode, side, inTree, treeVisible, sidePanels.left, sidePanels.right, view, chapterId, closeSearch]);
 
   useEffect(() => {
     if (!done) return;
@@ -229,12 +245,23 @@ export function useBookSearch(project: DemoProject | null, chapterId: string | u
   }, [done]);
 
   const openSearch = () => {
-    if (side === 'right') {
+    setInTreeRaw(false);
+    if (nativeSide === 'right') {
       if (sidePanels.left) closePanel('left');
       if (sidePanels.right) closePanel('right');
-    } else if (side === 'left' && !sidePanels.left) {
+    } else if (nativeSide === 'left' && !sidePanels.left) {
       openPanel('left');
     }
+    setOpen(true);
+    setView('results');
+  };
+
+  const openSearchInTree = () => {
+    if (nativeSide === 'left') {
+      openSearch();
+      return;
+    }
+    setInTreeRaw(true);
     setOpen(true);
     setView('results');
   };
@@ -290,7 +317,12 @@ export function useBookSearch(project: DemoProject | null, chapterId: string | u
   const jumpTo = (ref: HitRef) => {
     setCurrent(ref);
     setFocusToken((value) => value + 1);
-    if (side === 'page') setView('editor');
+    if (inTree) {
+      // 在目錄區塊內搜尋、點結果進正文：目錄會被正文取代，交回各版面原本的搜尋位置繼續（直拿是正文＋上下一筆，橫拿與中等是右側面板）。
+      setInTreeRaw(false);
+      if (nativeSide === 'page') setView('editor');
+      else if (nativeSide === 'right' && sidePanels.left) closePanel('left');
+    } else if (side === 'page') setView('editor');
     if (ref.nodeId !== chapterId) navigate(`/p/${projectId}/write/${ref.nodeId}`);
   };
 
@@ -384,6 +416,7 @@ export function useBookSearch(project: DemoProject | null, chapterId: string | u
 
   return {
     side,
+    inTree,
     open,
     view,
     input,
@@ -407,6 +440,7 @@ export function useBookSearch(project: DemoProject | null, chapterId: string | u
     listScroll,
     bridgeRef,
     openSearch,
+    openSearchInTree,
     closeSearch,
     setInput,
     commitInput,

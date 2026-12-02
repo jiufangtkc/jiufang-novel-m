@@ -12,6 +12,14 @@ export interface ReleaseNote {
 }
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  // WO-148（暫定，待九方審）
+  {
+    version: '0.14.0',
+    items: [
+      '寫作區的目錄新增「大綱」：可依卷、章、幕俯瞰全書，每一章標題後面帶一兩行摘要。',
+      '摘要可在大綱裡直接改；還沒寫時會先顯示該章開頭幾行。點章名就能進那一章接著寫。',
+    ],
+  },
   // WO-146（暫定，待九方審）
   {
     version: '0.13.0',
