@@ -12,6 +12,13 @@ export interface ReleaseNote {
 }
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  // WO-151（暫定，待九方審）
+  {
+    version: '0.16.1',
+    items: [
+      '在 iPhone、iPad 加到主畫面的 App 裡，頂部狀態列改成獨立一條，不再把書名、章名和右上按鈕蓋成黑黑的。修好上線後，請把主畫面上的圖示刪掉，再從 Safari 加一次，新設定才會生效。',
+    ],
+  },
   // WO-150（暫定，待九方審）
   {
     version: '0.16.0',

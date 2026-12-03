@@ -77,12 +77,12 @@ describe('WO-149 俯瞰模式用字（暫定，鎖死）', () => {
 });
 
 describe('WO-149 版號與改版說明', () => {
-  it('版號已升 0.16.0（WO-150）、schema 仍 14、0.15.0 的改版說明在第二筆逐字不動', () => {
+  it('版號已升 0.16.1（WO-151）、schema 仍 14、0.15.0 的改版說明在第三筆逐字不動', () => {
     const pkg = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as { version: string };
-    expect(pkg.version).toBe('0.16.0');
+    expect(pkg.version).toBe('0.16.1');
     expect(CURRENT_SCHEMA_VERSION).toBe(14);
-    expect(RELEASE_NOTES[1]?.version).toBe('0.15.0');
-    expect(RELEASE_NOTES[1]?.items).toHaveLength(2);
-    expect(RELEASE_NOTES[2]?.version).toBe('0.14.0');
+    expect(RELEASE_NOTES[2]?.version).toBe('0.15.0');
+    expect(RELEASE_NOTES[2]?.items).toHaveLength(2);
+    expect(RELEASE_NOTES[3]?.version).toBe('0.14.0');
   });
 });

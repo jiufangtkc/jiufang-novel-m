@@ -128,8 +128,14 @@ describe('WO-102 二：網址列／PWA 色', () => {
     expect(viteConfig).not.toContain('#1E1E1E');
   });
 
-  it('不任意改 black-translucent', () => {
-    expect(html).toContain('content="black-translucent"');
+  // WO-151：主畫面 App 的狀態列改為獨立一條（default），內容從它下方開始畫。
+  // 不再用 black-translucent，避免新版 iOS／iPadOS 畫在狀態列區域的陰影罩住頁首。
+  it('狀態列必須是 default，且不得再出現 black-translucent（WO-151）', () => {
+    expect(html).toContain(
+      '<meta name="apple-mobile-web-app-status-bar-style" content="default" />',
+    );
+    expect(html).not.toContain('black-translucent');
+    expect(html).toContain('viewport-fit=cover');
   });
 
   it('初始化與切換主題都更新 theme-color；找不到 meta 不丟錯', () => {
