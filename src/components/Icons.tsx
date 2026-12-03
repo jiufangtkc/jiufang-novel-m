@@ -330,6 +330,18 @@ export function EyeOffIcon(props: IconProps) {
   );
 }
 
+/** WO-149：俯瞰模式（大小不一的卡片牆）。 */
+export function OverviewIcon(props: IconProps) {
+  return (
+    <Stroke {...props}>
+      <rect x="4" y="4" width="7" height="9" rx="1.2" />
+      <rect x="13.5" y="4" width="6.5" height="5" rx="1.2" />
+      <rect x="13.5" y="11.5" width="6.5" height="8.5" rx="1.2" />
+      <rect x="4" y="15.5" width="7" height="4.5" rx="1.2" />
+    </Stroke>
+  );
+}
+
 /** 書本外框圖示（WO-128，對應樣張 book）。 */
 export function BookOutlineIcon(props: IconProps) {
   return (

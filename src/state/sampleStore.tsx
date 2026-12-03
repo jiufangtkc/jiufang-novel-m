@@ -127,6 +127,7 @@ import {
 } from '../domain/fullTextExport';
 import { DOCX_MIME, TXT_MIME, deliverFile, makeExportFile, type DeliveryMode, type DeliveryResult } from '../db/fileDelivery';
 import { countBookWords } from '../domain/wordCount';
+import { canSaveSummary, normalizeSummary } from '../domain/chapterOutline';
 import { startedMsFromProjectId } from '../domain/staleSaveReminder';
 import { type FileCard, type FileLog, type FileProjectInfo } from '../db/projectFile';
 import {
@@ -205,6 +206,7 @@ import { summarizeStats, type StatsSummary } from '../domain/stats';
 import {
   findNode,
   updateNode,
+  updateNodeShared,
   type ChapterNode,
   type DemoProject,
 } from '../data/demo';
@@ -404,6 +406,7 @@ export type Action =
   | { type: 'remember-place'; projectId: string; nodeId: string; cursor: number }
   | { type: 'toggle'; projectId: string; nodeId: string }
   | { type: 'set-progress'; projectId: string; nodeId: string; progress: ProgressCode }
+  | { type: 'set-scene-summary'; projectId: string; nodeId: string; text: string }
   | {
       type: 'commit-text';
       projectId: string;
@@ -1662,6 +1665,7 @@ const NON_TEXT_CONTENT_ACTIONS = new Set<Action['type']>([
   'set-nodes',
   'add-scene',
   'set-progress',
+  'set-scene-summary',
   'rename-book',
   'set-book-goal',
   'set-cards',
@@ -2062,6 +2066,23 @@ function reduceBase(state: SampleState, action: Action): SampleState {
           ),
         })),
       };
+    case 'set-scene-summary': {
+      // WO-148：大綱摘要寫進既有的 sceneSummary（稿子檔 scene_summary）。
+      // 先去首尾空白與換行；超過上限的輸入拒絕；沒有變化就維持原狀態，不動其他節點與未知欄位。
+      const project = state.projects.find((item) => item.id === action.projectId);
+      const target = project ? findNode(project.nodes, action.nodeId) : null;
+      if (!project || !target) return state;
+      if (!canSaveSummary(action.text, target.sceneSummary)) return state;
+      const text = normalizeSummary(action.text);
+      if ((target.sceneSummary ?? '') === text) return state;
+      return {
+        ...state,
+        projects: mapProject(state.projects, action.projectId, (item) => ({
+          ...item,
+          nodes: updateNodeShared(item.nodes, action.nodeId, (node) => ({ ...node, sceneSummary: text })) as ChapterNode[],
+        })),
+      };
+    }
     case 'set-book-goal': {
       const targetProject = state.projects.find((item) => item.id === action.projectId);
       const key = targetProject?.dbKey ?? targetProject?.id;
@@ -2580,6 +2601,8 @@ export interface SampleActions {
   rememberPlace: (projectId: string, nodeId: string, cursor: number) => void;
   toggleNode: (projectId: string, nodeId: string) => void;
   setProgress: (projectId: string, nodeId: string, progress: ProgressCode) => void;
+  /** WO-148：寫入大綱摘要（空字串＝清掉自寫摘要）。超過上限會被拒絕，狀態不變。 */
+  setSceneSummary: (projectId: string, nodeId: string, text: string) => void;
   commitText: (
     projectId: string,
     nodeId: string,
@@ -5446,6 +5469,8 @@ export function SampleProvider({
       toggleNode: (projectId, nodeId) => dispatch({ type: 'toggle', projectId, nodeId }),
       setProgress: (projectId, nodeId, progress) =>
         dispatch({ type: 'set-progress', projectId, nodeId, progress }),
+      setSceneSummary: (projectId, nodeId, text) =>
+        dispatch({ type: 'set-scene-summary', projectId, nodeId, text }),
       commitText: (projectId, nodeId, text, options) =>
         dispatch({
           type: 'commit-text',
