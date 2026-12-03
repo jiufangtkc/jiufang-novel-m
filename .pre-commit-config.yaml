@@ -1,0 +1,9 @@
+# 提交前用 gitleaks 檢查即將送出的內容，避免帳號、密碼、金鑰進公開倉庫。
+# 安裝說明見 docs/secrets-guard.md。這裡用電腦上已安裝的 gitleaks，不必另外安裝 Go。
+repos:
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.1
+    hooks:
+      - id: gitleaks-system
+        # 上游這個掛鉤漏了這一行。不補的話，提交時會把檔名塞進 gitleaks，檢查會直接失敗。
+        pass_filenames: false
