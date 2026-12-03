@@ -1,0 +1,16 @@
+# 沿用 gitleaks 內建規則，只排除已經核對過、不是帳號密碼的誤判。
+# 不要把真的金鑰寫進這份排除清單。
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "瀏覽器用來記住設定的鍵名。字首是公開的專案名，後面只是小寫用途，不是登入金鑰。"
+targetRules = ["generic-api-key"]
+regexTarget = "secret"
+regexes = ['''^jiufang-novel-m\.[a-z0-9.-]+$''']
+
+[[allowlists]]
+description = "測試裡的稿子代號，變數名叫 key，被誤認為金鑰。"
+targetRules = ["generic-api-key"]
+regexTarget = "secret"
+regexes = ['''^wo132-legacy$''']

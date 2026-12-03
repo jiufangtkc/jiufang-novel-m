@@ -45,6 +45,10 @@ npm run build
 - 不做 AI
 - 不放任何真實書稿
 
+## 帳號、密碼與稿子
+
+這個倉庫是公開的。不要把帳號、密碼、金鑰、作者的稿子或個人資料放進來。給人看的說明在 [docs/secrets-guard.md](docs/secrets-guard.md)。
+
 ## 授權
 
 授權：MIT，詳見 LICENSE。

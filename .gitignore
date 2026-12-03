@@ -4,6 +4,7 @@ dist
 *.local
 .env
 .env.*
+!.env.example
 tmp
 .vite
 playwright-report
@@ -13,3 +14,18 @@ uploads/
 *.db
 *.sqlite
 *.sqlite3
+
+# 憑證與只放在自己電腦的秘密。不要進這個公開倉庫。
+*.pem
+*.key
+*.p12
+*.pfx
+*.p8
+id_rsa
+id_rsa.*
+id_ed25519
+id_ed25519.*
+service-account*.json
+.dev.vars
+.dev.vars.*
+.envrc
