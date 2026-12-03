@@ -17,6 +17,7 @@ import {
   ManuscriptVersionSheet,
   type DiscardVersionActionResult,
   type SaveVersionActionResult,
+  type SaveVersionOptions,
   type UndoDiscardVersionActionResult,
   type UpdateVersionNoteActionResult,
 } from '../components/ManuscriptVersionSheet';
@@ -94,6 +95,7 @@ import { versionsForChapter, type ManuscriptVersion } from '../domain/manuscript
 import {
   VERSION_EVICTED_HINT,
   VERSION_MENU_OPEN,
+  VERSION_BOOK_RESTORE_OVER_LIMIT_TOAST,
   VERSION_RESTORE_OVER_LIMIT_TOAST,
   VERSION_UNDO_COMPOSING_TOAST,
   VERSION_UNDO_INVALID_TOAST,
@@ -194,6 +196,8 @@ import './focusMode.css';
 export function resolveVersionRestoreToast(outcome: VersionRestoreOutcome): string | null {
   if (outcome.status !== 'restored') return null;
   if (outcome.overLimit) return VERSION_RESTORE_OVER_LIMIT_TOAST;
+  // WO-150：全書因這份自動保存暫時超過上限，照留，只提醒抽空整理。
+  if (outcome.autoSave.bookOverLimit) return VERSION_BOOK_RESTORE_OVER_LIMIT_TOAST;
   if (
     outcome.autoSave.evictedCount > 0 ||
     outcome.autoSave.noticeCode === 'auto-saved-evicted-oldest'
@@ -724,27 +728,45 @@ export function EditorPane({
     return true;
   };
 
-  const handleSaveChapterVersion = async (note: string): Promise<SaveVersionActionResult> => {
+  const handleSaveChapterVersion = async (
+    note: string,
+    options?: SaveVersionOptions,
+  ): Promise<SaveVersionActionResult> => {
     if (isComposingRef.current) return { kind: 'composing' };
     const liveContent = ref.current?.value ?? chapter.content ?? '';
-    const result = await actionsRef.current.saveChapterVersion(projectId, {
-      chapter_id: chapter.id,
-      chapter_title_snapshot: chapter.title ?? '',
-      content: liveContent,
-      note,
-    });
+    const result = await actionsRef.current.saveChapterVersion(
+      projectId,
+      {
+        chapter_id: chapter.id,
+        chapter_title_snapshot: chapter.title ?? '',
+        content: liveContent,
+        note,
+      },
+      { confirmBookEviction: options?.confirmBookEviction === true },
+    );
     if (result.kind === 'saved') {
       return {
         kind: 'saved',
         noticeCode: result.noticeCode,
         persisted: result.persisted,
+        bookEvictedVersions: result.bookEvictedVersions,
       };
+    }
+    if (result.kind === 'needs-confirm') {
+      return { kind: 'needs-confirm', bookEvictions: result.bookEvictions };
     }
     if (result.kind === 'duplicate') {
       return { kind: 'duplicate', persisted: result.persisted };
     }
-    if (result.kind === 'blocked-full') return { kind: 'blocked-full' };
+    if (result.kind === 'blocked-full') {
+      return { kind: 'blocked-full', reasonCode: result.reasonCode };
+    }
     return { kind: 'read-only' };
+  };
+
+  const handleUndoBookEviction = async (versions: ManuscriptVersion[]) => {
+    const result = await actionsRef.current.restoreEvictedChapterVersions(projectId, versions);
+    return { kind: result.kind, persisted: result.persisted };
   };
 
   const handleUpdateChapterVersionNote = async (
@@ -1735,6 +1757,8 @@ export function EditorPane({
         chapterId={chapter.id}
         chapterTitle={chapter.title}
         versions={currentChapterVersions}
+        bookVersions={getProjectChapterVersions(state, projectId)}
+        onUndoBookEviction={handleUndoBookEviction}
         versionRead={versionRead}
         layoutMode={layoutMode}
         isComposing={() => isComposingRef.current}

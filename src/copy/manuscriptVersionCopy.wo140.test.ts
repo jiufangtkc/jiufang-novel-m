@@ -111,9 +111,11 @@ describe('WO-140 第 5 段：稿子版本暫定用字、選單與元件守衛驗
       if (typeof value === 'string') {
         texts.push(value);
       } else if (typeof value === 'function') {
-        texts.push(value(1));
-        texts.push(value(3));
-        texts.push(value(1234));
+        // WO-150：有些用字函式多於一個參數（例如確認畫面的章名、份數、時間），多給的參數會被單參數函式忽略。
+        const fn = value as (...args: unknown[]) => string;
+        for (const n of [1, 3, 1234]) {
+          texts.push(fn.length >= 3 ? fn('【範例】第一章', n, '12/3 14:00') : fn(n, n));
+        }
       }
     }
     for (const text of texts) {
@@ -445,6 +447,7 @@ describe('WO-140 第 5 段：稿子版本暫定用字、選單與元件守衛驗
         evictedVersions: [],
         evictedCount: 1,
         overLimit: false,
+        bookOverLimit: false,
         noticeCode: 'auto-saved-evicted-oldest',
         persisted: true,
       },

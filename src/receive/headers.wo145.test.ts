@@ -94,7 +94,8 @@ describe('WO-145 vite.config.ts', () => {
 
   it('PWA：接收路徑列入 navigateFallbackDenylist，薄頁不進預先快取', () => {
     expect(viteConfig).toMatch(/navigateFallbackDenylist:[^\n]*from-daily-write/);
-    expect(viteConfig).toContain("globIgnores: ['from-daily-write.html']");
+    // WO-150：globIgnores 另外排除了用不到的 sqlite 輔助檔與 1024 圖示；接收薄頁仍須排在其中。
+    expect(viteConfig).toMatch(/globIgnores: \[[^\]]*'from-daily-write\.html'/);
   });
 
   it('多頁入口含薄接收頁', () => {

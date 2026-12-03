@@ -15,7 +15,10 @@ import {
   currentFileLine,
   titlePendingNotice,
 } from '../copy/userFacing';
+import { FILE_SIZE_LARGE_HINT } from '../copy/manuscriptVersionCopy';
 import { canPickLocalFiles } from '../db/browserDisk';
+import { isLargeBookFile } from '../domain/bookFileSize';
+import { useBookSpaceSize } from './useBookSpaceSize';
 import { formatLastExportLabel, formatLastProjectSave, latestEditTimestamp, latestSaveTimestamp } from '../domain/saveClock';
 import { useLayout } from '../layout';
 import { useProject, useSample } from '../state/sampleStore';
@@ -40,6 +43,11 @@ export function FilesScreen() {
   const [exportOpen, setExportOpen] = useState(false);
   const exportButtonRef = useRef<HTMLButtonElement>(null);
   const computer = useComputerLayout();
+  // WO-150：這份稿在 App 空間超過 10 MiB 時給一句溫和提醒（讀不到大小就不顯示）。
+  const spaceBytes = useBookSpaceSize(
+    project ? (project.dbKey ?? project.id) : null,
+    project ? state.saveMeta[project.id]?.lastAutoSaveMs : null,
+  );
   if (!project) return <ManuscriptNotFound />;
 
   const supportsDirectWriteback = canPickLocalFiles();
@@ -92,6 +100,11 @@ export function FilesScreen() {
               stashFailed: stashFailedOf ? stashFailedOf(project.id) : false,
             })}
           </p>
+          {isLargeBookFile(spaceBytes) ? (
+            <p className="files-status-line is-warning" data-testid="file-size-large-hint">
+              {FILE_SIZE_LARGE_HINT}
+            </p>
+          ) : null}
           <p className="files-status-line" data-testid="last-edit-line">
             {`上次編輯：${lastEditDisplay({
               updatedLabel: project.updatedLabel,

@@ -2,6 +2,16 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   VERSION_AUTO_SAVE_FAIL_TOAST,
   VERSION_BACK_LABEL,
+  VERSION_BOOK_CONFIRM_BODY,
+  VERSION_BOOK_CONFIRM_LIST_ARIA,
+  VERSION_BOOK_CONFIRM_OK,
+  VERSION_BOOK_CONFIRM_TITLE,
+  VERSION_BOOK_EVICTED_UNDONE_HINT,
+  VERSION_BOOK_EVICTED_UNDO_BAR,
+  VERSION_BOOK_FULL_LOCKED_HINT,
+  VERSION_BOOK_NEAR_DISMISS,
+  VERSION_BOOK_NEAR_HINT,
+  VERSION_BOOK_OVER_LIMIT_HINT,
   VERSION_CANCEL_LABEL,
   VERSION_CLOSE_ARIA,
   VERSION_CLOSE_LABEL,
@@ -41,6 +51,9 @@ import {
   VERSION_SAVE_STASH_FAIL_HINT,
   VERSION_SHEET_TITLE,
   VERSION_UNDO_BUTTON,
+  bookVersionUsageSummary,
+  versionBookEvictedHint,
+  versionBookEvictionLine,
   versionCompareButtonAria,
   versionUsageSummary,
   versionWordsLabel,
@@ -49,7 +62,11 @@ import type { ChapterVersionRead } from '../db/chapterVersionMeta';
 import type { VersionRestoreOutcome } from '../editor/versionRestoreFlow';
 import { formatCalendarDateFromDate } from '../domain/formatCalendarDate';
 import {
+  MANUSCRIPT_VERSION_BOOK_COUNT_LIMIT,
+  MANUSCRIPT_VERSION_BOOK_WORDS_LIMIT,
+  compareManuscriptVersionsAsc,
   sortManuscriptVersions,
+  summarizeBookVersionUsage,
   summarizeChapterVersions,
   type ManuscriptVersion,
 } from '../domain/manuscriptVersions';
@@ -64,9 +81,17 @@ const SHEET_STATUS_DURATION_MS = 3_500;
 type SheetView = 'list' | 'preview' | 'compare';
 
 export type SaveVersionActionResult =
-  | { kind: 'saved'; noticeCode: 'saved' | 'saved-evicted-oldest'; persisted?: boolean }
+  | {
+      kind: 'saved';
+      noticeCode: 'saved' | 'saved-evicted-oldest' | 'saved-evicted-book-oldest';
+      persisted?: boolean;
+      /** WO-150：因全書上限（已確認）清掉的版本；供 10 秒復原用。 */
+      bookEvictedVersions?: ManuscriptVersion[];
+    }
   | { kind: 'duplicate'; persisted?: boolean }
-  | { kind: 'blocked-full' }
+  /** WO-150：再存會超過全書上限，先問使用者；此時清單完全沒動。 */
+  | { kind: 'needs-confirm'; bookEvictions: ManuscriptVersion[] }
+  | { kind: 'blocked-full'; reasonCode?: 'all-manual-noted-full' | 'book-all-noted-full' }
   | { kind: 'composing' }
   | { kind: 'read-only' };
 
@@ -86,18 +111,34 @@ export type UndoDiscardVersionActionResult =
   | { kind: 'blocked-full' }
   | { kind: 'read-only' };
 
+export interface SaveVersionOptions {
+  confirmBookEviction?: boolean;
+}
+
+/** WO-150：「接近上限」提醒本次開啟 App 期間收起後不再出現（以稿子 id 記）。 */
+const dismissedBookNearHintProjects = new Set<string>();
+
 export interface ManuscriptVersionSheetProps {
   open: boolean;
   projectId: string;
   chapterId: string;
   chapterTitle: string;
   versions: readonly ManuscriptVersion[];
+  /** WO-150：全書所有版本（算全書用量與確認清單用）；未傳時以本章版本代替。 */
+  bookVersions?: readonly ManuscriptVersion[];
   versionRead: ChapterVersionRead;
   layoutMode: LayoutMode;
   isComposing: () => boolean;
   getCurrentContent?: () => string;
   onClose: () => void;
-  onSaveVersion: (note: string) => Promise<SaveVersionActionResult>;
+  onSaveVersion: (
+    note: string,
+    options?: SaveVersionOptions,
+  ) => Promise<SaveVersionActionResult>;
+  /** WO-150：10 秒內復原因全書上限清掉的版本。 */
+  onUndoBookEviction?: (
+    versions: ManuscriptVersion[],
+  ) => Promise<{ kind: string; persisted?: boolean }>;
   onUpdateNote: (versionId: string, note: string) => Promise<UpdateVersionNoteActionResult>;
   onDiscard: (version: ManuscriptVersion) => Promise<DiscardVersionActionResult>;
   onUndoDiscard: (version: ManuscriptVersion) => Promise<UndoDiscardVersionActionResult>;
@@ -109,6 +150,12 @@ function formatVersionTime(savedAtMs: number): string {
   return `${formatCalendarDateFromDate(date)} ${formatClockTime(date)}`;
 }
 
+/** 確認清單用：時間帶到秒，同一分鐘存下的兩份才分得出來。 */
+export function formatVersionTimeWithSeconds(savedAtMs: number): string {
+  const seconds = String(new Date(savedAtMs).getSeconds()).padStart(2, '0');
+  return `${formatVersionTime(savedAtMs)}:${seconds}`;
+}
+
 export function resolveSaveVersionFeedback(res: SaveVersionActionResult): {
   message: string;
   clearDraft: boolean;
@@ -116,6 +163,12 @@ export function resolveSaveVersionFeedback(res: SaveVersionActionResult): {
   if (res.kind === 'saved') {
     if (res.persisted === false) {
       return { message: VERSION_SAVE_STASH_FAIL_HINT, clearDraft: false };
+    }
+    if (res.noticeCode === 'saved-evicted-book-oldest') {
+      return {
+        message: versionBookEvictedHint(res.bookEvictedVersions?.length ?? 0),
+        clearDraft: true,
+      };
     }
     return {
       message:
@@ -132,13 +185,32 @@ export function resolveSaveVersionFeedback(res: SaveVersionActionResult): {
     }
     return { message: VERSION_DUPLICATE_HINT, clearDraft: false };
   }
+  if (res.kind === 'needs-confirm') {
+    return { message: VERSION_BOOK_CONFIRM_BODY, clearDraft: false };
+  }
   if (res.kind === 'blocked-full') {
-    return { message: VERSION_FULL_LOCKED_HINT, clearDraft: false };
+    return {
+      message:
+        res.reasonCode === 'book-all-noted-full'
+          ? VERSION_BOOK_FULL_LOCKED_HINT
+          : VERSION_FULL_LOCKED_HINT,
+      clearDraft: false,
+    };
   }
   if (res.kind === 'composing') {
     return { message: VERSION_SAVE_COMPOSING_TOAST, clearDraft: false };
   }
   return { message: VERSION_READONLY_TOAST, clearDraft: false };
+}
+
+/** WO-150 返工 1：復原「全書上限清掉的版本」後的提示；沿用 WO-140 的 persisted 規則，暫存失敗不說已放回。 */
+export function resolveUndoBookEvictionFeedback(res: { kind: string; persisted?: boolean }): {
+  message: string;
+  keepUndo: boolean;
+} {
+  if (res.kind === 'read-only') return { message: VERSION_READONLY_TOAST, keepUndo: false };
+  if (res.persisted === false) return { message: VERSION_SAVE_STASH_FAIL_HINT, keepUndo: true };
+  return { message: VERSION_BOOK_EVICTED_UNDONE_HINT, keepUndo: false };
 }
 
 export function restoreOutcomeHint(
@@ -169,12 +241,14 @@ export function ManuscriptVersionSheet({
   chapterId,
   chapterTitle,
   versions,
+  bookVersions,
   versionRead,
   layoutMode,
   isComposing,
   getCurrentContent,
   onClose,
   onSaveVersion,
+  onUndoBookEviction,
   onUpdateNote,
   onDiscard,
   onUndoDiscard,
@@ -193,9 +267,20 @@ export function ManuscriptVersionSheet({
   );
   const [sheetStatus, setSheetStatus] = useState<{ message: string; token: number } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [pendingBookConfirm, setPendingBookConfirm] = useState<{
+    note: string;
+    evictions: ManuscriptVersion[];
+  } | null>(null);
+  const [bookUndo, setBookUndo] = useState<{
+    versions: ManuscriptVersion[];
+    token: number;
+  } | null>(null);
+  const [nearDismissedTick, setNearDismissedTick] = useState(0);
 
   useEffect(() => {
     if (!open) {
+      setPendingBookConfirm(null);
+      setBookUndo(null);
       setView('list');
       setSelectedId(null);
       setCompareTargetText('');
@@ -219,6 +304,14 @@ export function ManuscriptVersionSheet({
   }, [undoState]);
 
   useEffect(() => {
+    if (!bookUndo) return;
+    const timer = window.setTimeout(() => {
+      setBookUndo((prev) => (prev && prev.token === bookUndo.token ? null : prev));
+    }, UNDO_BAR_DURATION_MS);
+    return () => window.clearTimeout(timer);
+  }, [bookUndo]);
+
+  useEffect(() => {
     if (!sheetStatus) return;
     const timer = window.setTimeout(() => {
       setSheetStatus((prev) => (prev && prev.token === sheetStatus.token ? null : prev));
@@ -237,7 +330,9 @@ export function ManuscriptVersionSheet({
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.isComposing) return;
       event.preventDefault();
-      if (confirmRestoreId) {
+      if (pendingBookConfirm) {
+        setPendingBookConfirm(null);
+      } else if (confirmRestoreId) {
         setConfirmRestoreId(null);
       } else if (confirmDiscardId) {
         setConfirmDiscardId(null);
@@ -247,7 +342,7 @@ export function ManuscriptVersionSheet({
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [open, layoutMode, confirmDiscardId, confirmRestoreId, onClose]);
+  }, [open, layoutMode, confirmDiscardId, confirmRestoreId, pendingBookConfirm, onClose]);
 
   const isReadOnly =
     versionRead.kind === 'newer-revision' || versionRead.kind === 'corrupt';
@@ -260,6 +355,13 @@ export function ManuscriptVersionSheet({
     if (!open || activeView !== 'compare' || !selectedVersion) return null;
     return compareChapterVersions(selectedVersion.content, compareTargetText);
   }, [open, activeView, selectedVersion, compareTargetText]);
+
+  // WO-150：只在清單開啟時才算全書用量（不在打字熱路徑）。
+  const bookSource = bookVersions ?? versions;
+  const bookUsage = useMemo(
+    () => (open ? summarizeBookVersionUsage(bookSource) : null),
+    [open, bookSource],
+  );
 
   if (!open) return null;
 
@@ -313,6 +415,10 @@ export function ManuscriptVersionSheet({
     setBusy(true);
     try {
       const res = await onSaveVersion(saveNoteDraft.trim());
+      if (res.kind === 'needs-confirm') {
+        setPendingBookConfirm({ note: saveNoteDraft.trim(), evictions: res.bookEvictions });
+        return;
+      }
       const feedback = resolveSaveVersionFeedback(res);
       if (feedback.clearDraft) {
         setSaveNoteDraft('');
@@ -322,6 +428,73 @@ export function ManuscriptVersionSheet({
       setBusy(false);
     }
   };
+
+  const handleConfirmBookEviction = async () => {
+    if (busy || !pendingBookConfirm) return;
+    if (isComposing()) {
+      setPendingBookConfirm(null);
+      showSheetStatus(VERSION_SAVE_COMPOSING_TOAST);
+      return;
+    }
+    const pending = pendingBookConfirm;
+    setBusy(true);
+    try {
+      const res = await onSaveVersion(pending.note, { confirmBookEviction: true });
+      setPendingBookConfirm(null);
+      if (res.kind === 'needs-confirm') {
+        // 確認後狀態又變了（例如剛好有別處存了版本）：重新問一次，不默默清。
+        setPendingBookConfirm({ note: pending.note, evictions: res.bookEvictions });
+        return;
+      }
+      const feedback = resolveSaveVersionFeedback(res);
+      if (feedback.clearDraft) {
+        setSaveNoteDraft('');
+      }
+      showSheetStatus(feedback.message);
+      if (
+        res.kind === 'saved' &&
+        res.persisted !== false &&
+        res.bookEvictedVersions &&
+        res.bookEvictedVersions.length > 0 &&
+        onUndoBookEviction
+      ) {
+        setBookUndo({ versions: res.bookEvictedVersions, token: Date.now() });
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleUndoBookEviction = async () => {
+    if (busy || !bookUndo || !onUndoBookEviction) return;
+    const target = bookUndo.versions;
+    setBookUndo(null);
+    setBusy(true);
+    try {
+      const res = await onUndoBookEviction(target);
+      const feedback = resolveUndoBookEvictionFeedback(res);
+      showSheetStatus(feedback.message);
+      // 暫存沒成功：保留復原列讓使用者再試一次。
+      if (feedback.keepUndo) setBookUndo({ versions: target, token: Date.now() });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const bookNearVisible =
+    bookUsage !== null &&
+    bookUsage.isNearLimit &&
+    !bookUsage.isAtOrOverLimit &&
+    !dismissedBookNearHintProjects.has(projectId);
+  const bookOverVisible =
+    bookUsage !== null &&
+    (bookUsage.count > MANUSCRIPT_VERSION_BOOK_COUNT_LIMIT ||
+      bookUsage.words > MANUSCRIPT_VERSION_BOOK_WORDS_LIMIT);
+  void nearDismissedTick;
+  // 每一份都列出（章名＋各自時間），最舊在前。
+  const confirmList = pendingBookConfirm
+    ? [...pendingBookConfirm.evictions].sort(compareManuscriptVersionsAsc)
+    : [];
 
   const handleUpdateNote = async () => {
     if (busy || !selectedVersion || isReadOnly) return;
@@ -516,6 +689,57 @@ export function ManuscriptVersionSheet({
                 </div>
               ) : null}
 
+              {bookUndo ? (
+                <div
+                  className="undo-bar version-undo-bar"
+                  data-testid="version-book-undo-bar"
+                  key={bookUndo.token}
+                >
+                  <span>{VERSION_BOOK_EVICTED_UNDO_BAR}</span>
+                  <button
+                    type="button"
+                    data-testid="version-book-undo-btn"
+                    disabled={busy}
+                    onClick={() => void handleUndoBookEviction()}
+                  >
+                    {VERSION_UNDO_BUTTON}
+                  </button>
+                  <span className="undo-meter" />
+                </div>
+              ) : null}
+
+              {bookUsage ? (
+                <div className="version-usage-box version-book-usage-box">
+                  <p className="version-usage-summary" data-testid="version-book-usage-summary">
+                    {bookVersionUsageSummary(bookUsage.count, bookUsage.words)}
+                  </p>
+                  {bookNearVisible ? (
+                    <p className="version-limit-hint" data-testid="version-book-near-hint">
+                      {VERSION_BOOK_NEAR_HINT}{' '}
+                      <button
+                        type="button"
+                        className="version-header-btn"
+                        data-testid="version-book-near-dismiss"
+                        onClick={() => {
+                          dismissedBookNearHintProjects.add(projectId);
+                          setNearDismissedTick((tick) => tick + 1);
+                        }}
+                      >
+                        {VERSION_BOOK_NEAR_DISMISS}
+                      </button>
+                    </p>
+                  ) : null}
+                  {bookOverVisible ? (
+                    <p
+                      className="version-limit-hint is-locked"
+                      data-testid="version-book-over-limit-hint"
+                    >
+                      {VERSION_BOOK_OVER_LIMIT_HINT}
+                    </p>
+                  ) : null}
+                </div>
+              ) : null}
+
               {sortedVersions.length > 0 ? (
                 <div className="version-usage-box">
                   <p className="version-usage-summary" data-testid="version-usage-summary">
@@ -668,6 +892,67 @@ export function ManuscriptVersionSheet({
           ) : null}
         </div>
       </div>
+
+      {pendingBookConfirm ? (
+        <div
+          className="sheet-backdrop version-confirm-backdrop"
+          role="presentation"
+          data-testid="version-book-confirm-backdrop"
+          onClick={(event) => {
+            event.stopPropagation();
+            if (!busy) setPendingBookConfirm(null);
+          }}
+        >
+          <div
+            className="dialog version-confirm-dialog"
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="version-book-confirm-title"
+            data-testid="version-book-confirm-dialog"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <h3 id="version-book-confirm-title">{VERSION_BOOK_CONFIRM_TITLE}</h3>
+            <p className="hint">{VERSION_BOOK_CONFIRM_BODY}</p>
+            <ul
+              className="version-book-confirm-list"
+              aria-label={VERSION_BOOK_CONFIRM_LIST_ARIA}
+              data-testid="version-book-confirm-list"
+            >
+              {confirmList.map((item, i) => (
+                <li key={item.version_id} data-testid={`version-book-confirm-item-${item.version_id}`}>
+                  {versionBookEvictionLine(
+                    item.chapter_title_snapshot,
+                    formatVersionTimeWithSeconds(item.saved_at_ms),
+                    i + 1,
+                    item.word_count,
+                    item.note,
+                  )}
+                </li>
+              ))}
+            </ul>
+            <div className="dialog-actions">
+              <button
+                type="button"
+                className="button secondary"
+                data-testid="version-book-confirm-cancel"
+                disabled={busy}
+                onClick={() => setPendingBookConfirm(null)}
+              >
+                {VERSION_CANCEL_LABEL}
+              </button>
+              <button
+                type="button"
+                className="button danger"
+                data-testid="version-book-confirm-ok"
+                disabled={busy}
+                onClick={() => void handleConfirmBookEviction()}
+              >
+                {VERSION_BOOK_CONFIRM_OK}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       {confirmDiscardVersion ? (
         <div

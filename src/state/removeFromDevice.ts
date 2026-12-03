@@ -3,7 +3,8 @@ import { createBrowserTargetStore } from '../db/browserTargetStore';
 import { removeBook } from '../db/library';
 import { forgetOpenFile } from '../db/openFileMemory';
 import { markBookRemoved, unmarkBookRemoved } from '../db/removedBooks';
-import { loadProjects, saveProjects, type KeyValueStore } from '../domain/outline';
+import { bookArchive } from '../db/chapterArchive';
+import { removeOutlineEntries, type KeyValueStore } from '../domain/outline';
 import { clearStoredWritingCardsView } from '../domain/writingCards';
 import { LIVE_DRAFT_KEY, loadLiveDraft } from '../editor/liveDraft';
 import { treePlaceKey } from '../screens/treeScroll';
@@ -52,10 +53,8 @@ export function removeLocalStorageDataOf(store: RemovableStore, ids: readonly st
   const idSet = new Set(ids);
 
   // 本機稿子清單：只拿掉這份；最後一份也要寫入空陣列。
-  attempt(() => {
-    const stored = loadProjects(store);
-    if (stored) saveProjects(store, stored.filter((project) => !idSet.has(project.id)));
-  });
+  // WO-150：直接處理原始清單（完整稿與小索引都認），其他稿的索引不會被一起弄丟。
+  attempt(() => removeOutlineEntries(store, ids));
   // 即時草稿：核對稿子代號，只有屬於目標稿才清。
   attempt(() => {
     const draft = loadLiveDraft(store);
@@ -101,9 +100,12 @@ export async function removeProjectFromDevice(input: {
   removeCopy?: (key: string) => Promise<void>;
   /** 測試可替換；預設清理 IndexedDB file-targets 裡的殘留檔案把手。 */
   removeTarget?: (key: string) => Promise<void>;
+  /** WO-150：測試可替換；預設只清 IndexedDB jiufang-novel-m-versions 裡這個代號的舊封存（不刪整個資料庫）。 */
+  removeArchive?: (key: string) => Promise<void>;
 }): Promise<boolean> {
   const ids = deviceKeysOf(input.project);
   const removeCopy = input.removeCopy ?? removeBook;
+  const removeArchive = input.removeArchive ?? ((key: string) => bookArchive.remove(key));
   const removeTarget =
     input.removeTarget ?? ((key: string) => createBrowserTargetStore().remove?.(key) ?? Promise.resolve());
   for (const id of ids) markBookRemoved(id);
@@ -113,6 +115,8 @@ export async function removeProjectFromDevice(input: {
     for (const id of ids) {
       forgetOpenFile(id);
       await Promise.resolve(removeTarget(id)).catch(() => undefined);
+      // WO-150：舊封存清不掉不影響刪稿本身（稿子本體已刪乾淨），下次不會再被用到。
+      await Promise.resolve(removeArchive(id)).catch(() => undefined);
     }
     return true;
   } catch {

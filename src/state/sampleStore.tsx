@@ -130,7 +130,9 @@ import { countBookWords } from '../domain/wordCount';
 import { canSaveSummary, normalizeSummary } from '../domain/chapterOutline';
 import { startedMsFromProjectId } from '../domain/staleSaveReminder';
 import { type FileCard, type FileLog, type FileProjectInfo } from '../db/projectFile';
+import { appSpace } from '../db/browserSpace';
 import {
+  getBook,
   importBook,
   readBookBytes,
   loadStoredBooks,
@@ -142,6 +144,21 @@ import {
 } from '../db/library';
 import { isBookRemoved, removedBookIds } from '../db/removedBooks';
 import { deviceKeysOf, removeProjectFromDevice } from './removeFromDevice';
+import {
+  canPromoteAfterLeaveFlush,
+  getLocalSpaceStash,
+  noteLocalBookWritten,
+  setLocalSpaceStash,
+  stashLocalProjects,
+  type LocalSpaceStash,
+} from './localBookStash';
+import {
+  markLocalSpaceStored,
+  migrateLegacyLocalBooks,
+  sameTreeSignature,
+  unmarkLocalSpaceStored,
+} from '../domain/localBookMigration';
+import { LOCAL_BOOK_MIGRATE_FAIL_HINT } from '../copy/manuscriptVersionCopy';
 import { REPLACE_OLD_REMOVE_FAILED } from '../copy/duplicateOpenCopy';
 import {
   findExistingForOpen,
@@ -257,6 +274,7 @@ import {
 import {
   discardManuscriptVersion,
   restoreDiscardedManuscriptVersion,
+  restoreEvictedManuscriptVersions,
   saveAutoVersionBeforeRestore,
   saveManualVersion,
   sortManuscriptVersions,
@@ -522,6 +540,14 @@ export type Action =
       type: 'chapter-version-save-manual';
       projectId: string;
       input: Omit<CreateManuscriptVersionInput, 'source'>;
+      /** WO-150：使用者已確認可清全書最舊且無備註的版本。 */
+      confirmBookEviction?: boolean;
+    }
+  | {
+      /** WO-150：復原因全書上限被清掉的版本（放回，不再套用上限）。 */
+      type: 'chapter-version-restore-evicted';
+      projectId: string;
+      versions: ManuscriptVersion[];
     }
   | {
       type: 'chapter-version-save-auto-before-restore';
@@ -2447,8 +2473,19 @@ function reduceBase(state: SampleState, action: Action): SampleState {
       const project = state.projects.find((item) => item.id === action.projectId);
       if (!project) return state;
       const currentVersions = getProjectChapterVersions(state, action.projectId);
-      const result = saveManualVersion(currentVersions, action.input);
+      const result = saveManualVersion(currentVersions, action.input, {
+        confirmBookEviction: action.confirmBookEviction === true,
+      });
       if (result.kind !== 'saved') return state;
+      return applyProjectChapterVersions(state, action.projectId, result.versions);
+    }
+    case 'chapter-version-restore-evicted': {
+      if (isProjectChapterVersionsReadOnly(state, action.projectId)) return state;
+      const project = state.projects.find((item) => item.id === action.projectId);
+      if (!project) return state;
+      const currentVersions = getProjectChapterVersions(state, action.projectId);
+      const result = restoreEvictedManuscriptVersions(currentVersions, action.versions);
+      if (result.restoredCount === 0) return state;
       return applyProjectChapterVersions(state, action.projectId, result.versions);
     }
     case 'chapter-version-save-auto-before-restore': {
@@ -2725,7 +2762,14 @@ export interface SampleActions {
       version_id?: string;
       saved_at_ms?: number;
     },
+    /** WO-150：使用者在確認畫面按了確定，才可清全書最舊且無備註的版本。 */
+    options?: { confirmBookEviction?: boolean },
   ) => Promise<(SaveManualVersionResult & { persisted: boolean }) | { kind: 'read-only'; persisted: false }>;
+  /** WO-150：10 秒內復原「因全書上限清掉」的版本。 */
+  restoreEvictedChapterVersions: (
+    projectId: string,
+    versions: ManuscriptVersion[],
+  ) => Promise<{ kind: 'restored' | 'nothing' | 'read-only'; persisted: boolean }>;
   saveAutoChapterVersionBeforeRestore: (
     projectId: string,
     input: Omit<CreateManuscriptVersionInput, 'source' | 'version_id' | 'saved_at_ms'> & {
@@ -3379,6 +3423,8 @@ export async function runTextImport(input: {
   newEventId?: (projectId: string) => string;
   /** WO-109：新稿子的全書目標；沒給就讀這個裝置的本機設定 new-book-goal（沒設過＝100,000）。 */
   newBookGoal?: number;
+  /** WO-150：測試可替換；undefined＝用 SampleProvider 啟用的那一個，null＝強制走舊路徑。 */
+  localSpace?: LocalSpaceStash | null;
 }): Promise<TextImportOutcome> {
   const { busy } = input;
   if (busy.current) return { kind: 'busy' };
@@ -3392,7 +3438,10 @@ export async function runTextImport(input: {
     await yieldToUi();
     // 一口氣匯入＝例子留白（WO-125 自動規則）。
     const preview = await previewTextImport(prepared.text, '', yieldToUi);
-    return commitTextImport({ ...input, chapters: preview.chapters });
+    const stash = input.localSpace === undefined ? getLocalSpaceStash() : input.localSpace;
+    return stash
+      ? commitTextImportToSpace({ ...input, chapters: preview.chapters, stash })
+      : commitTextImport({ ...input, chapters: preview.chapters });
   } finally {
     busy.current = false;
   }
@@ -3501,6 +3550,81 @@ export function commitTextImport(input: {
   }
 }
 
+/**
+ * WO-150 決-4：匯入文字檔長文時，整本先寫進 App 空間並讀回核對，成功才寫匯入事件與小索引、建稿；
+ * outline.v1 不放整本正文（匯入長文正是最容易把小抽屜塞爆的路徑）。
+ * App 空間寫不進去或核對失敗：不建稿、不計次、不留匯入事件，回 storage-failed（維持既有失敗語意）。
+ */
+export async function commitTextImportToSpace(
+  input: Parameters<typeof commitTextImport>[0] & { stash: LocalSpaceStash },
+): Promise<TextImportOutcome> {
+  const { store, chapters, stash } = input;
+  if (!store) return { kind: 'storage-failed' };
+
+  const state = input.getState();
+  const at = (input.now ?? (() => new Date()))();
+  const { id, ms } = nextImportProjectId(state, at.getTime());
+  const project = buildImportedProject(
+    id,
+    importTitleFromFilename(input.filename),
+    chapters,
+    input.newBookGoal ?? readNewBookGoal(store),
+    ms,
+  );
+  const dayKey = freshSchedule(state, at).open?.dayKey ?? writingDayKey(at, state.schedule.dayEndHour);
+  const eventId = (input.newEventId ?? defaultImportEventId)(id);
+
+  let record: ImportEventRecord;
+  let previousRaw: string | null = null;
+  try {
+    previousRaw = store.getItem(IMPORT_EVENTS_KEY);
+    record = withImportEvent(readImportEvents(store), id, eventId, { dayKey, atMs: ms });
+  } catch {
+    return { kind: 'storage-failed' };
+  }
+  const importAction: Action = { type: 'import-text', project, dayKey, startedMs: ms, importEvents: record };
+  const afterState = reduce(state, importAction);
+
+  const discard = async () => {
+    unmarkLocalSpaceStored(id);
+    try {
+      await stash.discard?.(id);
+    } catch {
+      // 盡力而為；留下的副本不會有任何畫面入口，下次重新匯入會用新代號。
+    }
+  };
+
+  try {
+    await stash.write(project, afterState);
+    if (stash.verify && !(await stash.verify(project))) throw new Error('讀回核對不符');
+  } catch {
+    await discard();
+    return { kind: 'storage-failed' };
+  }
+
+  let wroteEvents = false;
+  try {
+    writeImportEvents(store, record);
+    wroteEvents = true;
+    markLocalSpaceStored(id);
+    noteLocalBookWritten(project);
+    saveProjects(store, [project, ...state.projects.filter((item) => item.origin !== 'file')]);
+  } catch {
+    if (wroteEvents) {
+      try {
+        store.setItem(IMPORT_EVENTS_KEY, previousRaw ?? JSON.stringify(emptyImportEvents()));
+      } catch {
+        // 連復原都寫不進去時，畫面上的次數仍以記憶體裡的舊紀錄為準。
+      }
+    }
+    await discard();
+    return { kind: 'storage-failed' };
+  }
+
+  input.dispatch(importAction);
+  return { kind: 'imported', id, chapterId: project.nodes[0]!.id, afterState };
+}
+
 /** WO-126：作家按「確定匯入」或「不分章」後的寫入。處理中再來一次直接回 busy，不會重複建稿。 */
 export async function runConfirmedImport(input: {
   filename: string;
@@ -3513,6 +3637,8 @@ export async function runConfirmedImport(input: {
   yieldToUi?: () => Promise<void>;
   newEventId?: (projectId: string) => string;
   newBookGoal?: number;
+  /** WO-150：測試可替換；undefined＝用 SampleProvider 啟用的那一個，null＝強制走舊路徑。 */
+  localSpace?: LocalSpaceStash | null;
 }): Promise<TextImportOutcome> {
   const { busy } = input;
   if (busy.current) return { kind: 'busy' };
@@ -3520,7 +3646,8 @@ export async function runConfirmedImport(input: {
   try {
     // 先讓「處理中」畫面有機會畫出來。
     await (input.yieldToUi ?? defaultYieldToUi)();
-    return commitTextImport(input);
+    const stash = input.localSpace === undefined ? getLocalSpaceStash() : input.localSpace;
+    return stash ? commitTextImportToSpace({ ...input, stash }) : commitTextImport(input);
   } finally {
     busy.current = false;
   }
@@ -4369,7 +4496,30 @@ export function persistLocalAutoStash(input: {
   dispatch: (action: Action) => void;
   onStashResult: (projectId: string, ok: boolean, showToastOnFirstFail: boolean) => void;
   nowMs?: number;
+  /** WO-150：有給才會走 App 空間（新稿整本寫進 App 空間，outline.v1 只留小索引）；沒給維持舊的 localStorage 暫存。 */
+  getState?: () => SampleState;
+  getLatestProjects?: () => readonly DemoProject[];
+  /** WO-150：測試可替換；undefined＝用 SampleProvider 啟用的那一個，null＝強制走舊路徑。 */
+  localSpace?: LocalSpaceStash | null;
 }): boolean {
+  const spaceStash = input.getState
+    ? input.localSpace === undefined
+      ? getLocalSpaceStash()
+      : input.localSpace
+    : null;
+  if (spaceStash && input.getState) {
+    return stashLocalProjects({
+      store: input.store,
+      projects: input.projects,
+      getState: input.getState,
+      getLatestProjects: input.getLatestProjects,
+      activeProjectId: input.activeProjectId,
+      stash: spaceStash,
+      dispatch: input.dispatch,
+      onStashResult: input.onStashResult,
+      nowMs: input.nowMs,
+    }).syncOk;
+  }
   const active = input.projects.find((project) => project.id === input.activeProjectId);
   try {
     // WO-147 M2：只重新轉有改的那一本，其餘沿用；寫出的內容與原本逐字相同。
@@ -4771,6 +4921,8 @@ export async function persistProjectNow(input: {
   store?: KeyValueStore | null;
   saveBytes?: typeof saveBookBytes;
   coordinator?: FileBookStashCoordinator;
+  /** WO-150：測試可替換；undefined＝用 SampleProvider 啟用的那一個，null＝強制走舊路徑。 */
+  localSpace?: LocalSpaceStash | null;
 }): Promise<boolean> {
   const project = input.state.projects.find((item) => item.id === input.projectId);
   if (!project || isBookRemoved(project.id)) return false;
@@ -4794,6 +4946,20 @@ export async function persistProjectNow(input: {
         : localStorage
       : input.store;
   if (!store) return false;
+  const spaceStash = input.localSpace === undefined ? getLocalSpaceStash() : input.localSpace;
+  if (spaceStash) {
+    // WO-150：新稿整本寫進 App 空間，等寫完才回報成功（版本等「立刻暫存」的呼叫端靠這個判斷 persisted）。
+    const nowState = input.state;
+    return stashLocalProjects({
+      store,
+      projects: nowState.projects,
+      getState: () => nowState,
+      activeProjectId: project.id,
+      stash: spaceStash,
+      dispatch: input.dispatch,
+      onStashResult: input.onStashResult,
+    }).done;
+  }
   return persistLocalAutoStash({
     store,
     projects: input.state.projects,
@@ -4801,6 +4967,78 @@ export async function persistProjectNow(input: {
     dispatch: input.dispatch,
     onStashResult: input.onStashResult,
   });
+}
+
+/**
+ * WO-150 決-4：預設的 App 空間暫存。把還沒存成檔案的新稿整本（章節樹、卡片、版本、刪稿暫存、
+ * 大綱摘要、寫作紀錄等，與檔案稿同一套寫入範圍）寫進 App 空間；稿子仍是「還沒存成檔案」，
+ * 這裡不改 origin、不改 hasExternalFile。
+ */
+export const appSpaceLocalStash: LocalSpaceStash = {
+  async write(project, state) {
+    await snapshotManuscript(state, project, true, { includeBookMeta: true });
+  },
+  verify: (project) => verifyLocalBookInSpace(project),
+  async discard(projectId) {
+    await (await appSpace()).remove(projectId);
+  },
+};
+
+/** WO-150：這個環境有 App 空間可用（OPFS 或 IndexedDB）。沒有就維持舊的 localStorage 暫存。 */
+export function canUseAppSpace(): boolean {
+  if (typeof indexedDB !== 'undefined') return true;
+  return typeof navigator !== 'undefined' && typeof navigator.storage?.getDirectory === 'function';
+}
+
+/** WO-150：讀回 App 空間裡這本稿，核對章節數與正文字數和記憶體裡的一致。 */
+export async function verifyLocalBookInSpace(project: DemoProject): Promise<boolean> {
+  const key = project.dbKey ?? project.id;
+  const stored = await getBook(key);
+  if (!stored) return false;
+  const loaded = await readBookBytes(stored.filename, stored.bytes, key);
+  return sameTreeSignature(project.nodes, loaded.tree);
+}
+
+/**
+ * WO-150：舊的整本 outline.v1 遷移。逐本寫進 App 空間並讀回核對，成功才登記並縮小 outline.v1；
+ * 失敗的那一本舊資料原封不動並提示（不影響其他本）。內建範例書不遷移。
+ */
+export async function runLocalBookMigration(input: {
+  getState: () => SampleState;
+  store: KeyValueStore | null;
+  dispatch: (action: Action) => void;
+  stash?: LocalSpaceStash;
+  verify?: (project: DemoProject) => Promise<boolean>;
+}): Promise<{ migrated: string[]; failed: string[] }> {
+  const stash = input.stash ?? appSpaceLocalStash;
+  // 有帶自己的暫存（例如測試或其他 App 空間實作）時，讀回核對也用它的 verify，不要拿別處的 App 空間來核對。
+  const verify =
+    input.verify ??
+    (stash.verify ? (project: DemoProject) => stash.verify!(project) : verifyLocalBookInSpace);
+  const result = await migrateLegacyLocalBooks({
+    projects: input.getState().projects,
+    write: (project) => stash.write(project, input.getState()),
+    verify,
+    onVerified: (project) => {
+      markLocalSpaceStored(project.id);
+      noteLocalBookWritten(project);
+    },
+    isRemoved: isBookRemoved,
+  });
+  if (result.migrated.length > 0 && input.store) {
+    try {
+      saveProjectsChanged(
+        input.store,
+        input.getState().projects.filter((item) => item.origin !== 'file' && !isBookRemoved(item.id)),
+      );
+    } catch {
+      // 縮小失敗只是舊資料還留著，下次存檔會再縮；正文已在 App 空間。
+    }
+  }
+  if (result.failed.length > 0) {
+    input.dispatch({ type: 'toast', message: LOCAL_BOOK_MIGRATE_FAIL_HINT });
+  }
+  return result;
 }
 
 /**
@@ -4814,13 +5052,29 @@ export function createChapterVersionActions(deps: {
 }): Pick<
   SampleActions,
   | 'saveChapterVersion'
+  | 'restoreEvictedChapterVersions'
   | 'saveAutoChapterVersionBeforeRestore'
   | 'updateChapterVersionNote'
   | 'discardChapterVersion'
   | 'restoreDiscardedChapterVersion'
 > {
   return {
-    saveChapterVersion: async (projectId, input) => {
+    restoreEvictedChapterVersions: async (projectId, versions) => {
+      if (isProjectChapterVersionsReadOnly(deps.getState(), projectId)) {
+        return { kind: 'read-only', persisted: false };
+      }
+      const prev = deps.getState();
+      deps.dispatch({ type: 'chapter-version-restore-evicted', projectId, versions });
+      const next = deps.getState();
+      // 已在記憶體裡（例如上次暫存失敗後再試一次）：仍要再暫存一次，成功才算數。
+      if (next === prev) {
+        const retried = await deps.persistVersionsState(projectId, next);
+        return { kind: 'nothing', persisted: retried };
+      }
+      const persisted = await deps.persistVersionsState(projectId, next);
+      return { kind: 'restored', persisted };
+    },
+    saveChapterVersion: async (projectId, input, options) => {
       if (isProjectChapterVersionsReadOnly(deps.getState(), projectId)) {
         return { kind: 'read-only', persisted: false };
       }
@@ -4829,11 +5083,13 @@ export function createChapterVersionActions(deps: {
         version_id: input.version_id ?? generateUuidV4(),
         saved_at_ms: input.saved_at_ms ?? Date.now(),
       };
+      const confirmBookEviction = options?.confirmBookEviction === true;
       const result = saveManualVersion(
         getProjectChapterVersions(deps.getState(), projectId),
         fullInput,
+        { confirmBookEviction },
       );
-      if (result.kind === 'blocked-full') {
+      if (result.kind === 'blocked-full' || result.kind === 'needs-confirm') {
         return { ...result, persisted: false };
       }
       if (result.kind === 'duplicate') {
@@ -4841,7 +5097,12 @@ export function createChapterVersionActions(deps: {
         return { ...result, persisted };
       }
       const prev = deps.getState();
-      deps.dispatch({ type: 'chapter-version-save-manual', projectId, input: fullInput });
+      deps.dispatch({
+        type: 'chapter-version-save-manual',
+        projectId,
+        input: fullInput,
+        confirmBookEviction,
+      });
       const next = deps.getState();
       const persisted =
         next !== prev ? await deps.persistVersionsState(projectId, next) : false;
@@ -5094,6 +5355,20 @@ export function SampleProvider({
     [autoSaveStatusOf, getSaveEnv],
   );
 
+  // WO-150 決-4：新稿（還沒存成檔案）的整本暫存改走 App 空間，舊的整本 outline.v1 資料逐本搬過去。
+  // 測試（有帶起始狀態或存檔環境）與沒有 App 空間的環境維持舊的 localStorage 暫存。
+  useEffect(() => {
+    if (initialState !== undefined || saveEnv !== undefined || !canUseAppSpace()) return;
+    setLocalSpaceStash(appSpaceLocalStash);
+    void runLocalBookMigration({
+      getState: () => stateRef.current,
+      store: deviceStore(),
+      dispatch,
+    }).catch(() => undefined);
+    return () => setLocalSpaceStash(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // WO-147 M2：打字當中連續更新合併成一次（停頓約 LOCAL_STASH_DEBOUNCE_MS 後才存）。
   // 切章／回目錄（寫作框卸載 → requestStashFlushNow）、離開頁面（bindLeaveFlush，含沒有寫作框時）、
   // 立刻暫存（persistProjectNow）都會當場同步寫入，不等這個計時，所以快速切走再關掉也不會丟字。
@@ -5106,6 +5381,8 @@ export function SampleProvider({
         activeProjectId: state.activeProjectId,
         dispatch,
         onStashResult: markStashResult,
+        getState: () => stateRef.current,
+        getLatestProjects: () => stateRef.current.projects,
       });
     }, LOCAL_STASH_DEBOUNCE_MS);
     return () => window.clearTimeout(timer);
@@ -5226,7 +5503,14 @@ export function SampleProvider({
       // 從檔案開的書：整本寫入是非同步的，先同步留下離開那一章的復原副本（寫入成功後才清）。
       if (leaving && typeof localStorage !== 'undefined') {
         const leavingProject = latest.projects.find((item) => item.id === leaving.projectId);
-        if (leavingProject?.origin === 'file' && !isBookRemoved(leavingProject.id)) {
+        // WO-150 返工 1：新稿（正文在 App 空間、outline.v1 只剩小索引）也要同樣留離章副本，
+        // 等整本寫進 App 空間並核對成功才清（見 stashLocalProjects），切章後立刻離開重開也在。
+        if (
+          leavingProject &&
+          (leavingProject.origin === 'file' ||
+            (getLocalSpaceStash() !== null && !isBuiltinSampleBook(leavingProject))) &&
+          !isBookRemoved(leavingProject.id)
+        ) {
           try {
             rememberPendingDraft(localStorage, leaving);
           } catch {
@@ -5241,6 +5525,8 @@ export function SampleProvider({
           activeProjectId: latest.activeProjectId,
           dispatch,
           onStashResult: markStashResult,
+          getState: () => stateRef.current,
+          getLatestProjects: () => stateRef.current.projects,
         });
       }
       fileAutoStashController.flushNow();
@@ -5317,7 +5603,15 @@ export function SampleProvider({
         includeBookMeta: includeBookMetaInFlush,
         inPlace: true,
       })
-        .then((result) => {
+        .then(async (result) => {
+          // WO-150 返工 2：還沒登記為「已搬進 App 空間」的本機稿，讀回核對成功才升格（升格後 outline.v1 不再放它）。
+          // 核對失敗或丟錯：不升格、不清離章副本、不動 outline.v1 的完整寫法，下次再試。
+          const activeStash = getLocalSpaceStash();
+          const canPromote = await canPromoteAfterLeaveFlush(
+            project,
+            activeStash ? (activeStash.verify ?? verifyLocalBookInSpace) : undefined,
+          );
+          if (!canPromote) return;
           if (live && typeof localStorage !== 'undefined') notePersistedDraft(localStorage, live, startedAt);
           if (typeof localStorage !== 'undefined') {
             try {
@@ -5462,6 +5756,15 @@ export function SampleProvider({
         const startedMs = Date.now();
         const id = `p-${startedMs}`;
         dispatch(addProjectAction(id, title, shape, startedMs));
+        // WO-150：新稿一建立就排程寫進 App 空間（不等停筆計時）；寫不進去時由暫存流程提示，不會裝作已暫存。
+        if (getLocalSpaceStash()) {
+          void persistProjectNow({
+            state: stateRef.current,
+            projectId: id,
+            dispatch,
+            onStashResult: markStashResult,
+          }).catch(() => undefined);
+        }
         return id;
       },
       rememberPlace: (projectId, nodeId, cursor) =>

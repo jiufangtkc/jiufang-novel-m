@@ -14,9 +14,13 @@ const STORE = 'books';
 export interface ArchiveBacking {
   read(bookId: string): Promise<BookArchive>;
   write(bookId: string, archive: BookArchive): Promise<void>;
+  /** WO-150：只刪這一本的封存（不是整個資料庫）。舊的實作沒有也可以。 */
+  remove?(bookId: string): Promise<void>;
 }
 
 export interface ArchiveClient {
+  /** WO-150：刪掉裝置上的稿時，一併清這一本的舊封存；其他本不受影響。 */
+  remove(bookId: string): Promise<void>;
   read(bookId: string): Promise<BookArchive>;
   update(
     bookId: string,
@@ -64,6 +68,15 @@ export function createArchiveClient(backing: ArchiveBacking): ArchiveClient {
   }
 
   return {
+    remove(bookId) {
+      return enqueue(bookId, async () => {
+        cache.delete(bookId);
+        persistOk.delete(bookId);
+        await backing.remove?.(bookId);
+        const empty = emptyArchive();
+        for (const listener of listeners) listener(bookId, empty);
+      });
+    },
     read(bookId) {
       return enqueue(bookId, async () => {
         if (cache.has(bookId)) return cache.get(bookId)!;
@@ -147,6 +160,15 @@ function idbBacking(): ArchiveBacking {
         transaction.onerror = () => reject(transaction.error ?? new Error('舊版沒寫入'));
       });
     },
+    async remove(bookId) {
+      const database = await versionsDb();
+      await new Promise<void>((resolve, reject) => {
+        const transaction = database.transaction(STORE, 'readwrite');
+        transaction.objectStore(STORE).delete(bookId);
+        transaction.oncomplete = () => resolve();
+        transaction.onerror = () => reject(transaction.error ?? new Error('舊版沒刪掉'));
+      });
+    },
   };
 }
 
@@ -160,6 +182,9 @@ const backing: ArchiveBacking =
         },
         async write(bookId, archive) {
           memory.set(bookId, archive);
+        },
+        async remove(bookId) {
+          memory.delete(bookId);
         },
       }
     : idbBacking();
