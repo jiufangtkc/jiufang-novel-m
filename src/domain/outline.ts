@@ -7,6 +7,14 @@ import {
   DEMO_EXPANDED_CATEGORIES_RAW,
 } from '../data/demoCards';
 import { isBuiltinSampleBook } from './builtinSampleBook';
+import {
+  forgetLocalIndexEntry,
+  isLocalIndexEntry,
+  preservedLocalIndexEntries,
+  rememberLocalIndexEntries,
+  serializeOutlineProject,
+  type LocalBookIndexEntry,
+} from './localBookMigration';
 import { normalizeManuscriptVersions } from './manuscriptVersions';
 import { normalizeTrashItems } from './trash';
 
@@ -116,8 +124,29 @@ export function normalizeLoadedProject(project: DemoProject): DemoProject {
   };
 }
 
+/**
+ * WO-150：把 outline.v1 的內容組成 JSON。
+ * - 已搬進 App 空間的稿子只寫小索引（沒有正文）；其餘稿子維持完整寫法。
+ * - 這次沒帶到、但仍記得的索引項目原樣保留（例如啟動時其他稿還沒載入完就先存檔，不能把它們的索引弄丟）。
+ * 沒有任何索引時，輸出與 JSON.stringify(projects) 逐字相同，存檔格式不變。
+ */
+function composeOutlineJson(
+  projects: readonly DemoProject[],
+  jsonOf: (project: DemoProject) => string,
+): string {
+  const parts: string[] = [];
+  const present = new Set<string>();
+  for (const project of projects) {
+    present.add(project.id);
+    const slim = serializeOutlineProject(project);
+    parts.push(slim ? slim.json : jsonOf(project));
+  }
+  for (const entry of preservedLocalIndexEntries(present)) parts.push(JSON.stringify(entry));
+  return `[${parts.join(',')}]`;
+}
+
 export function saveProjects(store: KeyValueStore, projects: readonly DemoProject[]): void {
-  store.setItem(OUTLINE_STORAGE_KEY, JSON.stringify(projects));
+  store.setItem(OUTLINE_STORAGE_KEY, composeOutlineJson(projects, (project) => JSON.stringify(project)));
 }
 
 /** WO-147 M2：每一本稿子上次轉成文字的結果。稿子物件沒換（沒改）就沿用，不重轉。 */
@@ -128,15 +157,17 @@ const projectJsonCache = new WeakMap<object, string>();
  * 輸出與 saveProjects（JSON.stringify(projects)）逐字相同，存檔格式不變。
  */
 export function saveProjectsChanged(store: KeyValueStore, projects: readonly DemoProject[]): void {
-  const parts = projects.map((project) => {
-    let json = projectJsonCache.get(project);
-    if (json === undefined) {
-      json = JSON.stringify(project);
-      projectJsonCache.set(project, json);
-    }
-    return json;
-  });
-  store.setItem(OUTLINE_STORAGE_KEY, `[${parts.join(',')}]`);
+  store.setItem(
+    OUTLINE_STORAGE_KEY,
+    composeOutlineJson(projects, (project) => {
+      let json = projectJsonCache.get(project);
+      if (json === undefined) {
+        json = JSON.stringify(project);
+        projectJsonCache.set(project, json);
+      }
+      return json;
+    }),
+  );
 }
 
 /**
@@ -149,8 +180,50 @@ export function loadProjects(store: KeyValueStore): DemoProject[] | null {
   try {
     const parsed = JSON.parse(raw) as unknown;
     if (!Array.isArray(parsed)) return null;
-    return (parsed as DemoProject[]).map(normalizeLoadedProject);
+    // WO-150：小索引項目沒有正文，正文在 App 空間（由 loadStoredBooks 讀回）；這裡不當成稿子，只記下它們。
+    const index = parsed.filter(isLocalIndexEntry);
+    if (index.length > 0) rememberLocalIndexEntries(index);
+    return (parsed.filter((item) => !isLocalIndexEntry(item)) as DemoProject[]).map(normalizeLoadedProject);
   } catch {
     return null;
   }
+}
+
+/** WO-150：讀出 outline.v1 裡的小索引項目（讀不到或壞掉回傳空陣列）。 */
+export function loadLocalIndex(store: KeyValueStore): LocalBookIndexEntry[] {
+  const raw = store.getItem(OUTLINE_STORAGE_KEY);
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    return Array.isArray(parsed) ? parsed.filter(isLocalIndexEntry) : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * WO-150：從 outline.v1 拿掉指定代號的項目（完整稿或小索引都算），其他項目原樣保留。
+ * 直接處理原始陣列，不經過 loadProjects，才不會把其他稿的小索引一起弄丟。
+ * 沒存過或內容壞掉時什麼都不寫（與舊行為相同）；最後一份也會寫入空陣列。
+ */
+export function removeOutlineEntries(
+  store: KeyValueStore,
+  ids: readonly string[],
+): void {
+  const idSet = new Set(ids);
+  for (const id of ids) forgetLocalIndexEntry(id);
+  const raw = store.getItem(OUTLINE_STORAGE_KEY);
+  if (!raw) return;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return;
+  }
+  if (!Array.isArray(parsed)) return;
+  const kept = parsed.filter((item) => {
+    const id = item && typeof item === 'object' ? (item as { id?: unknown }).id : undefined;
+    return !(typeof id === 'string' && idSet.has(id));
+  });
+  store.setItem(OUTLINE_STORAGE_KEY, JSON.stringify(kept));
 }

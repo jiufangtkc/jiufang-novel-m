@@ -559,3 +559,17 @@ html[data-layout="phone-landscape"] .version-compare-pane {
   flex-direction: column;
   gap: 10px;
 }
+
+/* WO-150：全書版本確認畫面的「將清掉」清單與全書用量 */
+.version-book-confirm-list {
+  margin: 8px 0 12px;
+  padding-left: 20px;
+  max-height: 40vh;
+  overflow-y: auto;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.version-book-usage-box .version-header-btn {
+  min-height: 44px;
+}

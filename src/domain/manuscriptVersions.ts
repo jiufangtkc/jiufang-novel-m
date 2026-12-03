@@ -3,6 +3,14 @@ import { countWords } from './wordCount';
 /** WO-140 決-2：每章（或每一幕）稿子版本數量上限。 */
 export const MANUSCRIPT_VERSION_CHAPTER_LIMIT = 20;
 
+/** WO-150 決-1：全書版本份數上限（每章 20 份的規則照舊，兩道都要守）。 */
+export const MANUSCRIPT_VERSION_BOOK_COUNT_LIMIT = 200;
+/** WO-150 決-1：全書所有版本正文合計字數上限（以 countWords 加總）。 */
+export const MANUSCRIPT_VERSION_BOOK_WORDS_LIMIT = 1_000_000;
+/** WO-150 決-3：接近上限（約八成）時先提醒。 */
+export const MANUSCRIPT_VERSION_BOOK_NEAR_COUNT = 160;
+export const MANUSCRIPT_VERSION_BOOK_NEAR_WORDS = 800_000;
+
 /** 回到舊版前自動保存的預設備註文字（與介面文案一致，不計入手寫備註）。 */
 export const MANUSCRIPT_VERSION_AUTO_NOTE = '回到舊版前自動保存';
 
@@ -41,7 +49,16 @@ export type SaveManualVersionResult =
       versions: ManuscriptVersion[];
       evictedVersions: ManuscriptVersion[];
       evictedCount: number;
-      noticeCode: 'saved' | 'saved-evicted-oldest';
+      /** WO-150：因全書上限而（經使用者確認後）清掉的版本，已包含在 evictedVersions 內。 */
+      bookEvictedVersions: ManuscriptVersion[];
+      noticeCode: 'saved' | 'saved-evicted-oldest' | 'saved-evicted-book-oldest';
+    }
+  | {
+      /** WO-150：再存這一份會超過全書上限；尚未確認，清單完全沒動。 */
+      kind: 'needs-confirm';
+      versions: ManuscriptVersion[];
+      bookEvictions: ManuscriptVersion[];
+      reasonCode: 'book-cap';
     }
   | {
       kind: 'duplicate';
@@ -52,7 +69,8 @@ export type SaveManualVersionResult =
   | {
       kind: 'blocked-full';
       versions: ManuscriptVersion[];
-      reasonCode: 'all-manual-noted-full';
+      /** all-manual-noted-full＝該章都有備註；book-all-noted-full＝全書清不出空位。 */
+      reasonCode: 'all-manual-noted-full' | 'book-all-noted-full';
     };
 
 export type SaveAutoVersionResult =
@@ -63,6 +81,8 @@ export type SaveAutoVersionResult =
       evictedVersions: ManuscriptVersion[];
       evictedCount: number;
       overLimit: boolean;
+      /** WO-150：存完後全書是否超過上限（暫留，不為騰位丟掉自動保存）。 */
+      bookOverLimit: boolean;
       noticeCode:
         | 'auto-saved'
         | 'auto-saved-evicted-oldest'
@@ -75,6 +95,7 @@ export type SaveAutoVersionResult =
       evictedVersions: [];
       evictedCount: 0;
       overLimit: boolean;
+      bookOverLimit: boolean;
       noticeCode: 'reused-latest';
     }
   | {
@@ -389,6 +410,112 @@ function evictChapterVersionsToFit(
   return { remaining, evicted };
 }
 
+export interface BookVersionUsage {
+  count: number;
+  words: number;
+  isNearLimit: boolean;
+  isAtOrOverLimit: boolean;
+}
+
+/** WO-150：統計全書所有版本的份數與合計字數（字數以 countWords(content) 加總）。 */
+export function summarizeBookVersionUsage(
+  versions: readonly ManuscriptVersion[],
+): BookVersionUsage {
+  let words = 0;
+  for (const item of versions) words += countWords(item.content);
+  const count = versions.length;
+  return {
+    count,
+    words,
+    isNearLimit:
+      count >= MANUSCRIPT_VERSION_BOOK_NEAR_COUNT ||
+      words >= MANUSCRIPT_VERSION_BOOK_NEAR_WORDS,
+    isAtOrOverLimit:
+      count >= MANUSCRIPT_VERSION_BOOK_COUNT_LIMIT ||
+      words >= MANUSCRIPT_VERSION_BOOK_WORDS_LIMIT,
+  };
+}
+
+/** 全書是否已超過（嚴格大於）任一道上限；供暫留自動保存後的提示用。 */
+export function isBookVersionsOverLimit(
+  versions: readonly ManuscriptVersion[],
+): boolean {
+  const usage = summarizeBookVersionUsage(versions);
+  return (
+    usage.count > MANUSCRIPT_VERSION_BOOK_COUNT_LIMIT ||
+    usage.words > MANUSCRIPT_VERSION_BOOK_WORDS_LIMIT
+  );
+}
+
+export interface VersionChapterGroup {
+  chapterId: string;
+  title: string;
+  count: number;
+  oldestSavedAtMs: number;
+}
+
+/** WO-150：把一批版本依章分組（確認畫面列章名、份數、最舊時間用）；章名取該組最新一份的快照。 */
+export function groupVersionsByChapter(
+  versions: readonly ManuscriptVersion[],
+): VersionChapterGroup[] {
+  const map = new Map<string, { latest: ManuscriptVersion; count: number; oldest: number }>();
+  for (const item of versions) {
+    const entry = map.get(item.chapter_id);
+    if (!entry) {
+      map.set(item.chapter_id, { latest: item, count: 1, oldest: item.saved_at_ms });
+    } else {
+      entry.count += 1;
+      if (item.saved_at_ms < entry.oldest) entry.oldest = item.saved_at_ms;
+      if (compareManuscriptVersionsDesc(item, entry.latest) < 0) entry.latest = item;
+    }
+  }
+  return [...map.entries()]
+    .map(([chapterId, entry]) => ({
+      chapterId,
+      title: entry.latest.chapter_title_snapshot,
+      count: entry.count,
+      oldestSavedAtMs: entry.oldest,
+    }))
+    .sort((a, b) => a.oldestSavedAtMs - b.oldestSavedAtMs || compareStringsBinary(a.chapterId, b.chapterId));
+}
+
+export interface BookCapEvictionPlan {
+  /** 清完（或本來就）放得下新的一份時為 true。 */
+  fits: boolean;
+  /** 要清掉的版本（最舊在前）；fits 為 false 時一律為空陣列，不得誤刪。 */
+  evict: ManuscriptVersion[];
+}
+
+/**
+ * WO-150 決-2：要再放進 neededCount 份、合計 neededWords 字時，
+ * 全書上限需清掉哪些版本。只挑可自動清理者（無手寫備註），最舊在前，清到剛好放得下為止。
+ * 清完仍放不下時 fits 為 false、evict 為空。
+ */
+export function listEvictableForBookCap(
+  versions: readonly ManuscriptVersion[],
+  neededCount: number,
+  neededWords: number,
+): BookCapEvictionPlan {
+  let count = versions.length;
+  let words = 0;
+  for (const item of versions) words += countWords(item.content);
+  const fitsNow = () =>
+    count + neededCount <= MANUSCRIPT_VERSION_BOOK_COUNT_LIMIT &&
+    words + neededWords <= MANUSCRIPT_VERSION_BOOK_WORDS_LIMIT;
+  if (fitsNow()) return { fits: true, evict: [] };
+  const candidates = versions
+    .filter((item) => isEvictableVersion(item))
+    .sort(compareManuscriptVersionsAsc);
+  const evict: ManuscriptVersion[] = [];
+  for (const item of candidates) {
+    evict.push(item);
+    count -= 1;
+    words -= countWords(item.content);
+    if (fitsNow()) return { fits: true, evict };
+  }
+  return { fits: false, evict: [] };
+}
+
 function splitChapterVersions(
   versions: readonly ManuscriptVersion[],
   chapterId: string,
@@ -415,10 +542,13 @@ function splitChapterVersions(
  * 1. 與該章最新一版內容完全相同時不重複存入。
  * 2. 該章滿 20 份時，先清最舊且無手寫備註者（含自動保存）；不影響其他章。
  * 3. 若 20 份皆有手寫備註，不更動既有清單，拒絕新增並回傳 all-manual-noted-full。
+ * 4. WO-150：過了每章關後再過全書上限。需清全書舊版時，未確認（預設）回傳 needs-confirm 且不動清單；
+ *    options.confirmBookEviction 為 true 才會清完再存。都有備註清不出空位則 book-all-noted-full、清單不變。
  */
 export function saveManualVersion(
   existing: readonly ManuscriptVersion[],
   input: Omit<CreateManuscriptVersionInput, 'source'>,
+  options: { confirmBookEviction?: boolean } = {},
 ): SaveManualVersionResult {
   const latest = latestVersionForChapter(existing, input.chapter_id);
   if (latest !== null && latest.content === input.content) {
@@ -458,9 +588,31 @@ export function saveManualVersion(
     };
   }
 
+  const afterChapter = [...otherItems, ...remaining];
+  const plan = listEvictableForBookCap(
+    afterChapter,
+    1,
+    countWords(newVersion.content),
+  );
+  if (!plan.fits) {
+    return {
+      kind: 'blocked-full',
+      versions: sortManuscriptVersions(existing),
+      reasonCode: 'book-all-noted-full',
+    };
+  }
+  if (plan.evict.length > 0 && options.confirmBookEviction !== true) {
+    return {
+      kind: 'needs-confirm',
+      versions: sortManuscriptVersions(existing),
+      // 返工 1：列出按確定後實際會刪的全部版本（章級那批＋全書那批），使用者看得到才算「先問」。
+      bookEvictions: [...evicted, ...plan.evict],
+      reasonCode: 'book-cap',
+    };
+  }
+  const bookEvictedIds = new Set(plan.evict.map((item) => item.version_id));
   const versions = sortManuscriptVersions([
-    ...otherItems,
-    ...remaining,
+    ...afterChapter.filter((item) => !bookEvictedIds.has(item.version_id)),
     newVersion,
   ]);
 
@@ -468,9 +620,16 @@ export function saveManualVersion(
     kind: 'saved',
     version: newVersion,
     versions,
-    evictedVersions: evicted,
-    evictedCount: evicted.length,
-    noticeCode: evicted.length > 0 ? 'saved-evicted-oldest' : 'saved',
+    evictedVersions: [...evicted, ...plan.evict],
+    evictedCount: evicted.length + plan.evict.length,
+    // 走到全書確認時，復原要能放回這次確認清掉的全部版本（章級＋全書）。
+    bookEvictedVersions: plan.evict.length > 0 ? [...evicted, ...plan.evict] : [],
+    noticeCode:
+      plan.evict.length > 0
+        ? 'saved-evicted-book-oldest'
+        : evicted.length > 0
+          ? 'saved-evicted-oldest'
+          : 'saved',
   };
 }
 
@@ -496,6 +655,7 @@ export function saveAutoVersionBeforeRestore(
       evictedVersions: [],
       evictedCount: 0,
       overLimit: chapterCount > MANUSCRIPT_VERSION_CHAPTER_LIMIT,
+      bookOverLimit: isBookVersionsOverLimit(existing),
       noticeCode: 'reused-latest',
     };
   }
@@ -549,7 +709,25 @@ export function saveAutoVersionBeforeRestore(
     evictedVersions: evicted,
     evictedCount: evicted.length,
     overLimit,
+    // WO-150：全書若因此暫時超過上限，這一份自動保存照留，不為騰位丟掉。
+    bookOverLimit: isBookVersionsOverLimit(versions),
     noticeCode,
+  };
+}
+
+/**
+ * WO-150：復原「因全書上限而清掉」的版本：把被清掉的原樣放回（已存在者略過）。
+ * 這是使用者剛按了復原，不再套用上限，避免丟掉任何一份；全書可能因此暫時超過。
+ */
+export function restoreEvictedManuscriptVersions(
+  versions: readonly ManuscriptVersion[],
+  evicted: readonly ManuscriptVersion[],
+): { versions: ManuscriptVersion[]; restoredCount: number } {
+  const ids = new Set(versions.map((item) => item.version_id));
+  const toAdd = evicted.filter((item) => !ids.has(item.version_id));
+  return {
+    versions: sortManuscriptVersions([...versions, ...toAdd]),
+    restoredCount: toAdd.length,
   };
 }
 

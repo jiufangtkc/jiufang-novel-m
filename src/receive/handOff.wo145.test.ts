@@ -92,7 +92,8 @@ describe('WO-145 返工 3：新版 Service Worker 與接收頁設定', () => {
     expect(viteConfig).toMatch(/clientsClaim:\s*true/);
     expect(viteConfig).toMatch(/cleanupOutdatedCaches:\s*true/);
     expect(viteConfig).toMatch(/navigateFallbackDenylist:[^\n]*from-daily-write/);
-    expect(viteConfig).toContain("globIgnores: ['from-daily-write.html']");
+    // WO-150：globIgnores 另外排除了用不到的 sqlite 輔助檔與 1024 圖示；接收薄頁仍須排在其中。
+    expect(viteConfig).toMatch(/globIgnores: \[[^\]]*'from-daily-write\.html'/);
   });
 
   it('主程式入口先交回再畫畫面；交回時不載入 App', () => {

@@ -109,6 +109,59 @@ export function versionCompareButtonAria(timeLabel: string | number): string {
   return `比較 ${String(timeLabel)} 的版本與現在這一章`;
 }
 
+// ---- WO-150 全書版本總量上限（九方 2026-12-03 核准照建議；用字照白話版表格） ----
+export function bookVersionUsageSummary(count: number, words: number): string {
+  return `全書版本 ${formatInteger(count)}／200 份，合計約 ${formatInteger(words)} 字`;
+}
+
+export const VERSION_BOOK_NEAR_HINT = '全書版本快滿了，建議先整理沒有備註的舊版。';
+export const VERSION_BOOK_NEAR_DISMISS = '先不用提醒';
+export const VERSION_BOOK_OVER_LIMIT_HINT =
+  '全書版本已超過上限，不會自動刪除；再存新版本時會先問你要清掉哪些。';
+export const VERSION_BOOK_CONFIRM_TITLE = '要清掉最舊的版本嗎？';
+export const VERSION_BOOK_CONFIRM_BODY =
+  '再存這一份會超過全書版本上限，將清掉最舊、而且沒寫備註的版本。要繼續嗎？';
+export const VERSION_BOOK_CONFIRM_LIST_ARIA = '將清掉的版本';
+export const VERSION_BOOK_CONFIRM_OK = '清掉並儲存';
+export const VERSION_BOOK_FULL_LOCKED_HINT =
+  '全書版本已滿，而且都有備註。請先丟掉不需要的，再存新的。';
+export const VERSION_BOOK_EVICTED_UNDO_BAR = '已清掉舊版';
+export const VERSION_BOOK_EVICTED_UNDONE_HINT = '已把清掉的舊版放回版本清單';
+export const VERSION_BOOK_RESTORE_OVER_LIMIT_TOAST =
+  '已換成舊版；全書版本已超過上限，已暫時多留一份自動保存，請抽空整理。';
+
+export function versionBookEvictedHint(count: number): string {
+  return `已存成新版本，並清掉 ${formatInteger(count)} 份最舊、沒有備註的舊版。`;
+}
+
+/** 確認畫面每一列＝每一份將清掉的版本：章名與它自己的時間（章名空白時以「未命名章節」代替）。 */
+export function versionBookEvictionLine(
+  chapterTitle: string,
+  timeLabel: string,
+  index = 0,
+  words = -1,
+  note = '',
+): string {
+  const trimmed = String(chapterTitle).trim();
+  const title = trimmed === '' ? '未命名章節' : trimmed;
+  // 返工 2：同一分鐘存下的兩份也要認得出來——加上「第 N 份」序號、各自字數與備註（時間由呼叫端帶到秒）。
+  const prefix = index > 0 ? `第 ${formatInteger(index)} 份　` : '';
+  const wordPart = words >= 0 ? `・${formatInteger(words)} 字` : '';
+  const notePart = String(note).trim() === '' ? '' : `・備註：${String(note).trim()}`;
+  return `${prefix}${title}（${timeLabel}${wordPart}${notePart}）`;
+}
+
+// ---- WO-150 檔案頁與暫存位置提醒 ----
+export const FILE_SIZE_LARGE_HINT = '這份稿子檔比較大了，建議抽空整理版本，或另存一份備份。';
+export const LOCAL_STORAGE_FALLBACK_HINT =
+  '這個裝置的暫存可能不穩，請盡快另存成檔案，以免字沒留下。';
+export const LOCAL_BOOK_MIGRATE_FAIL_HINT = '這份未存檔稿還沒搬成功，請先另存成檔案。';
+export const LOCAL_BOOK_CREATE_FAIL_HINT =
+  '這個裝置的暫存空間寫入失敗，沒有建立新稿子。請稍後再試，或清出一些空間。';
+
+/** 檔案頁提醒的位元組門檻：10 MiB。 */
+export const FILE_SIZE_LARGE_BYTES = 10 * 1024 * 1024;
+
 export function versionCompareMetaLabel(timeLabel: string | number, note = ''): string {
   const trimmed = String(note).trim();
   if (trimmed !== '') {

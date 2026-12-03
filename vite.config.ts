@@ -121,7 +121,14 @@ export default defineConfig({
         // 字型小塊也放進預先快取。否則第一次打開時，字型往往在服務程式接手之前就下載完，
         // 斷網後重新載入寫作畫面會退回系統字型。
         globPatterns: ['**/*.{js,css,html,svg,png,ico,webmanifest,txt,woff2,wasm}'],
-        globIgnores: ['from-daily-write.html'],
+        // WO-150 決-5：產品原始碼沒用到 sqlite Worker1 與 OPFS async proxy 兩個輔助檔，也用不到 1024 的大圖示，
+        // 不放進預先快取（實際使用的 bookWriteWorker、sqlite3-*.wasm、192／512／maskable 圖示照舊）。
+        globIgnores: [
+          'from-daily-write.html',
+          '**/sqlite3-worker1-*.js',
+          '**/sqlite3-opfs-async-proxy-*.js',
+          '**/icon-1024.png',
+        ],
         maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
         // WO-145 返工：新版 Service Worker 裝好就立刻接手所有已開啟的頁面，
         // 讓已安裝 0.11.0 的使用者更新後，接收路徑盡快走新版的 denylist（走網路取薄接收頁）。
