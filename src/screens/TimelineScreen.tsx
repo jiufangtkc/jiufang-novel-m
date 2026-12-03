@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { CardEditor } from '../components/CardEditor';
 import { BackIcon, PlusIcon } from '../components/Icons';
 import { ManuscriptNotFound } from '../components/ManuscriptNotFound';
@@ -52,6 +52,7 @@ import {
 } from '../domain/timeline';
 import { useLayout } from '../layout';
 import { clearCardDraft, getCardDraft, patchCardsPlace, saveCardDraft } from '../state/navMemory';
+import { planScroll, resolveOpenEvent } from './timelineOpenEvent';
 import { getProjectCards, useProject, useSample } from '../state/sampleStore';
 import './cardsScreen.css';
 import './timelineScreen.css';
@@ -98,6 +99,7 @@ function TimelineScreenBody(props: TimelineScreenProps) {
 
   const { projectId = '' } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
   const project = useProject(projectId);
   const { state: sampleState, actions } = useSample();
   const { mode: layoutMode, pointer: pointerMode } = useLayout();
@@ -135,6 +137,56 @@ function TimelineScreenBody(props: TimelineScreenProps) {
       };
     }
     return null;
+  });
+
+  // WO-149 追加 1：從俯瞰點事件過來時，用 location.state.openEventId 打開那個事件，只消費一次。
+  // handleOpenCard 與卡片清單在 `if (!project)` 之後才有，所以用 ref 傳進來。
+  const openCardRef = useRef<((cardId: string) => void) | null>(null);
+  const cardIdsRef = useRef<string[]>([]);
+  const [pendingScrollId, setPendingScrollId] = useState<string | null>(null);
+  const listVisibleRef = useRef(true);
+  useEffect(() => {
+    if (fromProps) return;
+    const resolution = resolveOpenEvent(location.state, cardIdsRef.current);
+    if (!resolution.consume) return;
+    if (resolution.openId !== null && openCardRef.current) {
+      setPendingScrollId(resolution.openId);
+      openCardRef.current(resolution.openId);
+    }
+    navigate(location.pathname + location.search, { replace: true, state: null });
+    // 只在 location.state 改變時讀一次。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.state]);
+  // 等列表在畫面上、找得到該事件列再捲（已在畫面內就不動），捲完才清目標。
+  // medium／compact 詳情全頁時列表不在：保留目標，關閉詳情後再捲。
+  // 刻意不寫依賴陣列：列表是否可見由 render 時寫入 listVisibleRef（currentCard 在 early return 之後才有），
+  // 每次 render 後重判；沒有目標就直接返回，找不到列就保留目標，不輪詢、不開計時器。
+  useEffect(() => {
+    if (pendingScrollId === null) return;
+    const decide = (rowFound: boolean) =>
+      planScroll({
+        pendingId: pendingScrollId,
+        selectedCardId,
+        listVisible: listVisibleRef.current,
+        rowFound,
+        cardExists: cardIdsRef.current.includes(pendingScrollId),
+      });
+    if (decide(false).action === 'clear') {
+      setPendingScrollId(null);
+      return;
+    }
+    if (!listVisibleRef.current) return;
+    const frame = window.requestAnimationFrame(() => {
+      const row = Array.from(document.querySelectorAll<HTMLElement>('[data-event-id]')).find(
+        (element) => element.dataset.eventId === pendingScrollId,
+      );
+      const plan = decide(Boolean(row));
+      if (plan.action === 'scroll' && row && typeof row.scrollIntoView === 'function') {
+        row.scrollIntoView({ block: 'nearest' });
+      }
+      if (plan.clearPending) setPendingScrollId(null);
+    });
+    return () => window.cancelAnimationFrame(frame);
   });
 
   // 離開 wide 版面時，自動從雙軸對照退回故事順序
@@ -198,11 +250,14 @@ function TimelineScreenBody(props: TimelineScreenProps) {
         })()
       : (project.cards ?? (projectId ? getProjectCards(sampleState, projectId) : []));
   const cards = rawProjectCards.filter((c) => !deletedIds.has(c.id));
+  cardIdsRef.current = cards.map((c) => c.id);
 
   const model = buildTimelineModel(cards, project.nodes);
   const activeViewMode: TimelineViewMode =
     viewMode === 'dual' && layoutMode !== 'wide' ? 'story' : viewMode;
   const currentCard = selectedCardId ? (cards.find((c) => c.id === selectedCardId) ?? null) : null;
+  // 與下方 render 分支一致：列表是否在畫面上（供捲動 effect 判斷）。
+  listVisibleRef.current = currentCard === null || layoutMode === 'wide';
 
   const handleBackToCards = () => {
     if (projectId) {
@@ -221,6 +276,8 @@ function TimelineScreenBody(props: TimelineScreenProps) {
     setSavedNotice(undefined);
     setShowCardMenu(false);
   };
+
+  openCardRef.current = handleOpenCard;
 
   const handleCloseCard = () => {
     setSelectedCardId(null);

@@ -309,6 +309,37 @@
   cursor: pointer;
 }
 
+.overview-events-open {
+  display: block;
+  width: 100%;
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+/* 追加 1：事件按鈕（可點範圍 ≥ 44 px 高；外觀維持原樣，只加 hover／focus 提示）。 */
+.overview-event-item.overview-event-open {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  align-items: center;
+  text-align: left;
+  cursor: pointer;
+}
+.overview-event-open:hover .overview-event-name,
+.overview-panel-event-title:hover { text-decoration: underline; }
+.overview-event-open:focus-visible,
+.overview-events-open:focus-visible,
+.overview-panel-event-title:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
 .overview-events.is-connect {
   align-items: center;
   justify-content: center;
@@ -398,7 +429,17 @@
 }
 
 .overview-panel-event { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
-.overview-panel-event-title { font-size: 0.95rem; }
+.overview-panel-event-title {
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  font-size: 0.95rem;
+  text-align: left;
+  cursor: pointer;
+}
 .overview-panel-where { flex-basis: 100%; color: var(--muted); font-size: 0.75rem; }
 
 .overview-panel-btn {

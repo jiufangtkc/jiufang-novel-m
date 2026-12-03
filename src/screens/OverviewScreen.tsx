@@ -5,8 +5,6 @@ import { ManuscriptNotFound } from '../components/ManuscriptNotFound';
 import { StatusBadge } from '../components/StatusBadge';
 import {
   OVERVIEW_BACK,
-  OVERVIEW_CONNECT_EVENT,
-  OVERVIEW_EVENT_EMPTY_TIME,
   OVERVIEW_GO_TIMELINE,
   OVERVIEW_GO_WRITE,
   OVERVIEW_LAST_PLACE,
@@ -28,12 +26,8 @@ import {
   OVERVIEW_VIEW_SWITCH_ARIA,
   OVERVIEW_WRITE_VOLUME_SUMMARY,
   overviewEditSummaryAria,
-  overviewEventCount,
-  overviewEventsAria,
   overviewLinkNotice,
-  overviewMoreEvents,
   overviewOpenAria,
-  overviewStoryPosition,
   overviewToggleAria,
   overviewVolumeStats,
   overviewWords,
@@ -60,6 +54,8 @@ import { applyChapterLink, applyUndoLink } from '../state/overviewLink';
 import { getProjectCards, useProject, useSample } from '../state/sampleStore';
 import { selectCards } from './overviewCards';
 import { anchorForOpen, planEntry, type ChapterCardRect } from './overviewEntry';
+import { OverviewEventsBlock } from './OverviewEventsBlock';
+import { timelineOpenTarget } from './timelineOpenEvent';
 import { SummaryEditor } from './OutlinePane';
 import { OverviewEventPanel } from './OverviewEventPanel';
 import {
@@ -230,6 +226,7 @@ interface ChapterCardProps {
   onSave: (id: string, text: string) => void;
   onClose: (id: string) => void;
   onOpenPanel: (chapterId: string) => void;
+  onOpenEvent: (eventId: string) => void;
 }
 
 const ChapterCard = memo(function ChapterCard({
@@ -244,6 +241,7 @@ const ChapterCard = memo(function ChapterCard({
   onSave,
   onClose,
   onOpenPanel,
+  onOpenEvent,
 }: ChapterCardProps) {
   const className = ['overview-card', isLast ? 'is-last-place' : '', selected ? 'is-selected' : '']
     .filter(Boolean)
@@ -297,39 +295,13 @@ const ChapterCard = memo(function ChapterCard({
         </ul>
       ) : null}
       {hasEvents ? (
-        chapter.events.total > 0 ? (
-          <button
-            type="button"
-            className="overview-events"
-            data-testid={`overview-events-${chapter.id}`}
-            aria-label={overviewEventsAria(chapter.title)}
-            onClick={() => onOpenPanel(chapter.id)}
-          >
-            <span className="overview-events-title">{overviewEventCount(chapter.events.total)}</span>
-            {chapter.events.items.map((event) => (
-              <span key={event.id} className="overview-event-item">
-                <span className="overview-event-pos">{overviewStoryPosition(event.storyPosition)}</span>
-                <span className="overview-event-name">{event.title}</span>
-                <span className={event.storyTime === '' ? 'overview-event-time is-empty' : 'overview-event-time'}>
-                  {event.storyTime === '' ? OVERVIEW_EVENT_EMPTY_TIME : event.storyTime}
-                </span>
-              </span>
-            ))}
-            {chapter.events.more > 0 ? (
-              <span className="overview-events-more">{overviewMoreEvents(chapter.events.more)}</span>
-            ) : null}
-          </button>
-        ) : (
-          <button
-            type="button"
-            className="overview-events is-connect"
-            data-testid={`overview-events-${chapter.id}`}
-            aria-label={overviewEventsAria(chapter.title)}
-            onClick={() => onOpenPanel(chapter.id)}
-          >
-            {OVERVIEW_CONNECT_EVENT}
-          </button>
-        )
+        <OverviewEventsBlock
+          chapterId={chapter.id}
+          chapterTitle={chapter.title}
+          events={chapter.events}
+          onOpenPanel={onOpenPanel}
+          onOpenEvent={onOpenEvent}
+        />
       ) : null}
     </li>
   );
@@ -351,6 +323,7 @@ interface SectionViewProps {
   onSave: (id: string, text: string) => void;
   onClose: (id: string) => void;
   onOpenPanel: (chapterId: string) => void;
+  onOpenEvent: (eventId: string) => void;
 }
 
 function SectionView(props: SectionViewProps) {
@@ -415,6 +388,7 @@ function SectionView(props: SectionViewProps) {
               onSave={props.onSave}
               onClose={props.onClose}
               onOpenPanel={props.onOpenPanel}
+              onOpenEvent={props.onOpenEvent}
             />
           ))}
         </ul>
@@ -622,16 +596,28 @@ export function OverviewScreen() {
     [],
   );
 
+  // 離頁前當下立刻量一次最上方章並存成 anchor，不依賴 150 毫秒後才更新的記憶值（openNode 與 openEvent 共用）。
+  const saveAnchorBeforeLeave = useCallback(() => {
+    const measured = measureCards();
+    const anchor = anchorForOpen(measured ? measured.rects : null, measured ? measured.scrollTop : 0, topChapterRef.current);
+    topChapterRef.current = anchor;
+    updatePrefs({ ...prefsRef.current, anchor });
+  }, [updatePrefs, measureCards]);
   const openNode = useCallback(
     (id: string) => {
-      // 離頁前當下立刻量一次最上方章，不依賴 150 毫秒後才更新的記憶值。
-      const measured = measureCards();
-      const anchor = anchorForOpen(measured ? measured.rects : null, measured ? measured.scrollTop : 0, topChapterRef.current);
-      topChapterRef.current = anchor;
-      updatePrefs({ ...prefsRef.current, anchor });
+      saveAnchorBeforeLeave();
       navigate(`/p/${projectId}/write/${id}`);
     },
-    [navigate, projectId, updatePrefs, measureCards],
+    [navigate, projectId, saveAnchorBeforeLeave],
+  );
+  // 點事件：存 anchor 後到時間軸，並帶 state 讓時間軸直接打開那個事件。
+  const openEvent = useCallback(
+    (eventId: string) => {
+      saveAnchorBeforeLeave();
+      const target = timelineOpenTarget(projectId, eventId);
+      navigate(target.path, { state: target.state });
+    },
+    [navigate, projectId, saveAnchorBeforeLeave],
   );
   const onEdit = useCallback((id: string) => setEditingId(id), []);
   const onClose = useCallback(
@@ -708,6 +694,7 @@ export function OverviewScreen() {
         placement={placement}
         onLink={(eventId) => doLink(eventId, panelChapter.id)}
         onUnlink={(eventId) => doLink(eventId, null)}
+        onOpenEvent={openEvent}
         onAddInTimeline={() => navigate(`/p/${projectId}/cards/timeline`)}
         onClose={() => setPanelChapterId(null)}
       />
@@ -808,6 +795,7 @@ export function OverviewScreen() {
                 onSave={onSave}
                 onClose={onClose}
                 onOpenPanel={onOpenPanel}
+                onOpenEvent={openEvent}
               />
             ))
           )}

@@ -51,6 +51,8 @@ describe('WO-149 俯瞰模式用字（暫定，鎖死）', () => {
     expect(copy.overviewOpenAria('第三章')).toBe('打開「第三章」接著寫');
     expect(copy.overviewEditSummaryAria('第三章')).toBe('編輯「第三章」的摘要');
     expect(copy.overviewEventsAria('第三章')).toBe('「第三章」的事件點');
+    // 追加 1（暫定用字）
+    expect(copy.overviewEventOpenAria('第 1 件【範例】事件 1')).toBe('在時間軸開啟事件點「第 1 件【範例】事件 1」');
     expect(copy.OVERVIEW_REGION_ARIA).toBe('俯瞰模式');
   });
 

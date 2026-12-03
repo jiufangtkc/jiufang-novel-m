@@ -100,6 +100,11 @@ export function overviewEventsAria(title: string): string {
   return `「${title}」的事件點`;
 }
 
+/** 朗讀：點事件到時間軸打開它（WO-149 追加 1；用字暫定，待九方確認）。 */
+export function overviewEventOpenAria(title: string): string {
+  return `在時間軸開啟事件點「${title}」`;
+}
+
 /** 朗讀：卷收合／展開。 */
 export function overviewToggleAria(title: string, expanded: boolean): string {
   return expanded ? `收合${title}` : `展開${title}`;

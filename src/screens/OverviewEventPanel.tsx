@@ -12,6 +12,7 @@ import {
   OVERVIEW_PANEL_SECTION_EMPTY,
   OVERVIEW_PANEL_UNLINK,
   OVERVIEW_PANEL_UNLINKED,
+  overviewEventOpenAria,
   overviewPanelTitle,
   overviewStoryPosition,
 } from '../copy/overviewCopy';
@@ -27,6 +28,8 @@ export interface OverviewEventPanelProps {
   placement: OverviewPanelPlacement;
   onLink: (eventId: string) => void;
   onUnlink: (eventId: string) => void;
+  /** 點事件名稱：到時間軸打開該事件（不先關面板）。 */
+  onOpenEvent: (eventId: string) => void;
   onAddInTimeline: () => void;
   onClose: () => void;
 }
@@ -44,17 +47,27 @@ function EventRow({
   action,
   where,
   onAct,
+  onOpenEvent,
 }: {
   event: OverviewEvent;
   action: RowAction;
   where?: string;
   onAct: () => void;
+  onOpenEvent: (eventId: string) => void;
 }) {
   return (
     <li className="overview-panel-row" data-testid={`overview-panel-event-${event.id}`}>
       <div className="overview-panel-event">
         <span className="overview-event-pos">{overviewStoryPosition(event.storyPosition)}</span>
-        <span className="overview-panel-event-title">{event.title}</span>
+        <button
+          type="button"
+          className="overview-panel-event-title"
+          data-testid={`overview-panel-open-${event.id}`}
+          aria-label={overviewEventOpenAria(event.title)}
+          onClick={() => onOpenEvent(event.id)}
+        >
+          {event.title}
+        </button>
         <span className={event.storyTime === '' ? 'overview-event-time is-empty' : 'overview-event-time'}>
           {event.storyTime === '' ? OVERVIEW_EVENT_EMPTY_TIME : event.storyTime}
         </span>
@@ -85,6 +98,7 @@ export function OverviewEventPanel({
   placement,
   onLink,
   onUnlink,
+  onOpenEvent,
   onAddInTimeline,
   onClose,
 }: OverviewEventPanelProps) {
@@ -113,7 +127,7 @@ export function OverviewEventPanel({
           ) : (
             <ul className="overview-panel-list" data-testid="overview-panel-linked">
               {sections.linked.map((event) => (
-                <EventRow key={event.id} event={event} action="unlink" onAct={() => onUnlink(event.id)} />
+                <EventRow key={event.id} event={event} action="unlink" onAct={() => onUnlink(event.id)} onOpenEvent={onOpenEvent} />
               ))}
             </ul>
           )}
@@ -125,7 +139,7 @@ export function OverviewEventPanel({
           ) : (
             <ul className="overview-panel-list" data-testid="overview-panel-unlinked">
               {sections.unlinked.map((event) => (
-                <EventRow key={event.id} event={event} action="link" onAct={() => onLink(event.id)} />
+                <EventRow key={event.id} event={event} action="link" onAct={() => onLink(event.id)} onOpenEvent={onOpenEvent} />
               ))}
             </ul>
           )}
@@ -143,6 +157,7 @@ export function OverviewEventPanel({
                   action="move"
                   where={chapterLabelOf(item.chapterId)}
                   onAct={() => onLink(item.event.id)}
+                  onOpenEvent={onOpenEvent}
                 />
               ))}
             </ul>
