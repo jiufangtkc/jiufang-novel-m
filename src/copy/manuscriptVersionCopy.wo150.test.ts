@@ -238,7 +238,7 @@ describe('WO-150 檔案頁 10 MiB 提醒', () => {
 });
 
 describe('WO-150 版號、改版說明、schema、預先快取', () => {
-  it('版號 0.16.0、schema 仍 14、改版說明放最上面照工單文字', () => {
+  it('版號已升 0.16.1（WO-151）、schema 仍 14、0.16.0 的改版說明在第二筆逐字不動', () => {
     const pkg = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as {
       version: string;
     };
@@ -246,18 +246,19 @@ describe('WO-150 版號、改版說明、schema、預先快取', () => {
       version: string;
       packages: { '': { version: string } };
     };
-    expect(pkg.version).toBe('0.16.0');
-    expect(lock.version).toBe('0.16.0');
-    expect(lock.packages[''].version).toBe('0.16.0');
+    expect(pkg.version).toBe('0.16.1');
+    expect(lock.version).toBe('0.16.1');
+    expect(lock.packages[''].version).toBe('0.16.1');
     expect(CURRENT_SCHEMA_VERSION).toBe(14);
-    expect(RELEASE_NOTES[0]).toEqual({
+    expect(RELEASE_NOTES[0]?.version).toBe('0.16.1');
+    expect(RELEASE_NOTES[1]).toEqual({
       version: '0.16.0',
       items: [
         '全書的稿子版本現在有總量上限；接近上限會先提醒，真的要清掉最舊、沒寫備註的版本前會先問你。有備註的版本不會被自動清掉。',
         '新開的稿子在第一次存成檔案以前，改放在比較寬敞的暫存位置，比較不容易因為暫存空間不足而丟字。還沒另存時，仍會顯示「還沒存成檔案」。',
       ],
     });
-    expect(RELEASE_NOTES[1]?.version).toBe('0.15.0');
+    expect(RELEASE_NOTES[2]?.version).toBe('0.15.0');
   });
 
   it('vite 預先快取排除 sqlite 輔助檔與 1024 圖示，但沒誤傷實際使用的檔案', () => {
