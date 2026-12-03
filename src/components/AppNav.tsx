@@ -1,16 +1,20 @@
 import { Link, useLocation } from 'react-router-dom';
-import { CardsIcon, ChartIcon, FolderIcon, GearIcon, PenIcon } from './Icons';
+import { CardsIcon, ChartIcon, FolderIcon, GearIcon, OverviewIcon, PenIcon } from './Icons';
+import { OVERVIEW_NAV_LABEL } from '../copy/overviewCopy';
+import { navItemIds, type NavItemId } from '../domain/overview';
 import { useLayout } from '../layout';
 import { writeReturnPath } from '../state/navMemory';
 import { useProject } from '../state/sampleStore';
 
-const TABS = [
-  { id: 'write', label: '寫作', icon: PenIcon },
-  { id: 'cards', label: '資料集', icon: CardsIcon },
-  { id: 'files', label: '檔案', icon: FolderIcon },
-  { id: 'stats', label: '統計', icon: ChartIcon },
-  { id: 'settings', label: '設定', icon: GearIcon },
-] as const;
+/** 導覽每一項的名稱與圖示；顯示哪幾項、順序由 `navItemIds(mode)` 單一決定（WO-149）。 */
+const TAB_DEFS: Record<NavItemId, { label: string; icon: typeof PenIcon }> = {
+  write: { label: '寫作', icon: PenIcon },
+  cards: { label: '資料集', icon: CardsIcon },
+  overview: { label: OVERVIEW_NAV_LABEL, icon: OverviewIcon },
+  files: { label: '檔案', icon: FolderIcon },
+  stats: { label: '統計', icon: ChartIcon },
+  settings: { label: '設定', icon: GearIcon },
+};
 
 export function isTabActive(tab: string, pathname: string): boolean {
   if (tab === 'write') return pathname.includes('/write');
@@ -33,7 +37,7 @@ export function showsLandscapeRail(pathname: string, chapterTreeOpen: boolean): 
 
 export function AppNav({ projectId, variant }: { projectId: string; variant: 'bottom' | 'rail' }) {
   const { pathname } = useLocation();
-  const { focusMode } = useLayout();
+  const { focusMode, mode } = useLayout();
   const project = useProject(projectId);
 
   if (focusMode) return null;
@@ -47,16 +51,17 @@ export function AppNav({ projectId, variant }: { projectId: string; variant: 'bo
 
   return (
     <nav className={variant === 'bottom' ? 'bottom-nav' : 'nav-rail'} aria-label="主要導覽" data-testid={variant === 'bottom' ? 'bottom-nav' : 'nav-rail'}>
-      {TABS.map((tab) => {
+      {navItemIds(mode).map((id) => {
+        const tab = TAB_DEFS[id];
         const Icon = tab.icon;
-        const active = isTabActive(tab.id, pathname);
+        const active = isTabActive(id, pathname);
         return (
           <Link
-            key={tab.id}
-            to={targetOf(tab.id)}
+            key={id}
+            to={targetOf(id)}
             aria-current={active ? 'page' : undefined}
             data-nav-active={active ? 'true' : undefined}
-            data-testid={`nav-${tab.id}`}
+            data-testid={`nav-${id}`}
           >
             <span className="nav-icon">
               <Icon />

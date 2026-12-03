@@ -78,6 +78,9 @@
   /* 章節徽章 Final 維持獨立的綠，不跟著 --final（達標）變金。 */
   --badge-final: #06D6A0;
 
+  /* WO-149 返工：俯瞰「上次寫到這裡」的金框專用金色（與森林綠、青瓷的 --final 同色）；經典深藍的 --final 是綠，不能直接用。 */
+  --last-place: #E3C26F;
+
   /* 舊變數（資料集、分類、卡片編輯等原本只靠 fallback 的名字），一律指向正式變數，隨主題走。 */
   --surface: var(--panel);
   --text-muted: var(--muted);
@@ -1749,6 +1752,8 @@ html[data-layout="phone-landscape"] .bottom-nav { display: none; }
 
 html[data-layout="medium"] .nav-rail { display: none; }
 html[data-layout="medium"] .bottom-nav { display: grid; }
+/* WO-149：中等版面多了「俯瞰模式」，底部導覽六格（手機直拿仍是五格） */
+html[data-layout="medium"] .bottom-nav { grid-template-columns: repeat(6, 1fr); }
 
 /* WO-78：鍵盤開著時優先於直拿／中等的底部分頁顯示規則 */
 html.keyboard-open[data-layout="phone-portrait"] .bottom-nav,

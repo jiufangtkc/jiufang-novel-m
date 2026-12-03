@@ -174,7 +174,7 @@ export function OutlineRowView({ row, editing, onOpen, onToggle, onEdit, onSave,
   );
 }
 
-interface SummaryEditorProps {
+export interface SummaryEditorProps {
   title: string;
   initial: string;
   /** 寫入摘要（只存資料，不動畫面狀態；離開大綱分頁時也會呼叫）。 */
@@ -184,7 +184,7 @@ interface SummaryEditorProps {
 }
 
 /** 就地編輯：Enter 或離開欄位就保存；Esc 放棄這次修改；離開大綱分頁前若還沒保存會先保存。 */
-function SummaryEditor({ title, initial, onSave, onClose }: SummaryEditorProps) {
+export function SummaryEditor({ title, initial, onSave, onClose }: SummaryEditorProps) {
   const [draft, setDraft] = useState(initial);
   const [full, setFull] = useState(false);
   const inputRef = useRef<HTMLTextAreaElement>(null);

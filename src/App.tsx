@@ -8,6 +8,7 @@ import { CardsScreen } from './screens/CardsScreen';
 import { FilesScreen } from './screens/FilesScreen';
 import { FontLicenseScreen } from './screens/FontLicenseScreen';
 import { LogsScreen } from './screens/LogsScreen';
+import { OverviewScreen } from './screens/OverviewScreen';
 import { PrivacyScreen } from './screens/PrivacyScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
 import { StatsScreen } from './screens/StatsScreen';
@@ -51,6 +52,7 @@ export function App() {
                   <Route path="write/:chapterId?" element={<WriteScreen />} />
                   <Route path="cards" element={<CardsScreen />} />
                   <Route path="cards/timeline" element={<TimelineScreen />} />
+                  <Route path="overview" element={<OverviewScreen />} />
                   <Route path="files" element={<FilesScreen />} />
                   <Route path="stats" element={<StatsScreen />} />
                   <Route path="settings" element={<SettingsScreen />} />
