@@ -85,6 +85,8 @@ describe('WO-93 其餘小事包', () => {
     expect(css).toContain('grid-template-columns: repeat(5, 1fr)');
     expect(css).toContain('html[data-layout="phone-portrait"] .bottom-nav { display: grid; }');
     expect(css).toContain('html[data-layout="medium"] .bottom-nav { display: grid; }');
+    // WO-149：中等版面底部導覽多一格俯瞰模式，另加獨立規則改六欄；手機直拿維持五欄
+    expect(css).toContain('html[data-layout="medium"] .bottom-nav { grid-template-columns: repeat(6, 1fr); }');
   });
 
   it('3. 刪除正在看的章後會導向相鄰章', () => {

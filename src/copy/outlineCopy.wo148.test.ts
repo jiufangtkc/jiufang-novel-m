@@ -47,18 +47,19 @@ describe('WO-148 大綱用字（暫定，鎖死）', () => {
       version: string;
       packages: { '': { version: string } };
     };
-    expect(pkg.version).toBe('0.14.0');
-    expect(lock.version).toBe('0.14.0');
-    expect(lock.packages[''].version).toBe('0.14.0');
+    // WO-149：版號已升 0.15.0，0.14.0 的改版說明移到第二筆，內容逐字不動。
+    expect(pkg.version).toBe('0.15.0');
+    expect(lock.version).toBe('0.15.0');
+    expect(lock.packages[''].version).toBe('0.15.0');
     expect(CURRENT_SCHEMA_VERSION).toBe(14);
-    expect(RELEASE_NOTES[0]).toEqual({
+    expect(RELEASE_NOTES[1]).toEqual({
       version: '0.14.0',
       items: [
         '寫作區的目錄新增「大綱」：可依卷、章、幕俯瞰全書，每一章標題後面帶一兩行摘要。',
         '摘要可在大綱裡直接改；還沒寫時會先顯示該章開頭幾行。點章名就能進那一章接著寫。',
       ],
     });
-    expect(RELEASE_NOTES[1]?.version).toBe('0.13.0');
+    expect(RELEASE_NOTES[2]?.version).toBe('0.13.0');
   });
 
   it('既有分頁用字沒被動到', () => {

@@ -1,7 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { APP_VERSION } from '../copy/aboutCopy';
-import { findReleaseNote, RELEASE_NOTES } from '../data/whatsNew';
+import { findReleaseNote, RELEASE_NOTES as ALL_RELEASE_NOTES } from '../data/whatsNew';
+
+// WO-149：最新一版是 0.15.0；以下舊條目逐字不動，改從第二筆（0.14.0）起比對。
+const RELEASE_NOTES = ALL_RELEASE_NOTES.slice(1);
 import { createDirectoryAppSpace, createMemoryDirectory } from '../db/appSpace';
 import * as browserSpace from '../db/browserSpace';
 import { readBookBytes, writeBookBytes } from '../db/library';
@@ -311,10 +314,11 @@ describe('WO-138 第 7 段：跨版本相容、完整端到端與 0.6.0 整合�
       version: string;
       packages: { '': { version: string } };
     };
-    expect(pkg.version).toBe('0.14.0');
-    expect(lock.version).toBe('0.14.0');
-    expect(lock.packages[''].version).toBe('0.14.0');
-    expect(APP_VERSION).toBe('0.14.0');
+    expect(pkg.version).toBe('0.15.0');
+    expect(lock.version).toBe('0.15.0');
+    expect(lock.packages[''].version).toBe('0.15.0');
+    expect(APP_VERSION).toBe('0.15.0');
+    expect(ALL_RELEASE_NOTES[0]?.version).toBe('0.15.0');
     expect(RELEASE_NOTES[0]).toEqual({
       version: '0.14.0',
       items: [

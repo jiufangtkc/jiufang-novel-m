@@ -130,8 +130,8 @@ describe('WO-101：三套主題色票（最終色票表 v1 第 2 節）', () => 
   });
 
   it('沒有 data-theme 時（:root）就是森林綠；舊青瓷色票不再出現', () => {
-    // 全部 25 個介面樣式檔都納入檢查（不含字型；WO-142 新增 components/symbolBar.css，WO-110 新增 screens/welcomeTour.css，WO-122 新增 components/formatTools.css，WO-128 新增 screens/timelineScreen.css，WO-129 新增 components/whatsNewDialog.css，WO-130 新增 components/saveReminder.css，WO-138 新增 components/trashSheet.css，WO-140 新增 components/manuscriptVersionSheet.css，WO-144 新增 components/quickIdea.css，WO-146 新增 components/termAutocompleteBar.css）
-    expect(CSS_FILES.length).toBe(25);
+    // 全部 26 個介面樣式檔都納入檢查（不含字型；WO-142 新增 components/symbolBar.css，WO-110 新增 screens/welcomeTour.css，WO-122 新增 components/formatTools.css，WO-128 新增 screens/timelineScreen.css，WO-129 新增 components/whatsNewDialog.css，WO-130 新增 components/saveReminder.css，WO-138 新增 components/trashSheet.css，WO-140 新增 components/manuscriptVersionSheet.css，WO-144 新增 components/quickIdea.css，WO-146 新增 components/termAutocompleteBar.css，WO-149 新增 screens/overviewScreen.css）
+    expect(CSS_FILES.length).toBe(26);
     expect(CSS_FILES.some((f) => f.endsWith('/styles/global.css'))).toBe(true);
     const rootOnly = new Map<string, string>();
     for (const rule of GLOBAL_RULES) {
@@ -393,7 +393,7 @@ describe('WO-101：最終色票表工程注意事項', () => {
     expect(resolveVar(forest, 'var(--primary)')).toBe('#8FCBB5');
 
     // 每個用到的變數都有定義（App 執行時寫入的版面變數除外）
-    const runtime = new Set(['--force-safe-top', '--force-safe-bottom', '--tree-depth']);
+    const runtime = new Set(['--force-safe-top', '--force-safe-bottom', '--tree-depth', '--overview-kb']);
     const defined = new Set<string>();
     for (const rule of ALL_RULES) for (const k of rule.decls.keys()) if (k.startsWith('--')) defined.add(k);
     for (const file of CSS_FILES) {

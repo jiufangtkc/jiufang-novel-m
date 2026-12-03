@@ -359,7 +359,8 @@ describe('WO-128 第 5 段：時間線入口、路由與故事順序畫面', () 
     const bottomNavHtml = html.slice(html.indexOf('data-testid="bottom-nav"'));
     expect(bottomNavHtml).toContain('data-testid="nav-cards"');
     expect(bottomNavHtml).toMatch(/data-nav-active="true"[^>]*data-testid="nav-cards"/);
-    expect(bottomNavHtml.match(/data-testid="nav-(?:write|cards|files|stats|settings)"/g)?.length).toBe(5);
+    expect(bottomNavHtml.match(/data-testid="nav-(?:write|cards|overview|files|stats|settings)"/g)?.length).toBe(5);
+    expect(bottomNavHtml).not.toContain('data-testid="nav-overview"');
   });
 
   it('入口切換：四種版面下，只有「時間軸」分類頂端出現「卡片清單／時間線」，其他分類不出現', () => {
@@ -1031,7 +1032,10 @@ describe('WO-128 第 8 段：畫面與無障礙測試補齊（規劃 9.4 節）'
       const navStart = html.indexOf(`data-testid="${navId}"`);
       const navEnd = html.indexOf('</nav>', navStart);
       const navHtml = html.slice(navStart, navEnd);
-      expect(navHtml.match(/data-testid="nav-(?:write|cards|files|stats|settings)"/g)?.length).toBe(5);
+      // WO-149：手機直拿、橫拿五格；平板與電腦六格（俯瞰模式在資料集之後）
+      const expectedCount = mode === 'medium' || mode === 'wide' ? 6 : 5;
+      expect(navHtml.match(/data-testid="nav-(?:write|cards|overview|files|stats|settings)"/g)?.length, mode).toBe(expectedCount);
+      expect(navHtml.includes('data-testid="nav-overview"'), mode).toBe(expectedCount === 6);
       expect(navHtml).toMatch(/data-nav-active="true"[^>]*data-testid="nav-cards"/);
     }
   });
