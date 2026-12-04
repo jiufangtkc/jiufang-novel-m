@@ -252,7 +252,7 @@ describe('WO-153 檔案頁入口（決-1：獨立選單，不塞進「匯出稿�
     expect(full).toBeGreaterThan(-1);
     expect(dataset).toBeGreaterThan(full);
     expect(html).toContain('匯出資料集');
-    expect(html).toContain('可把角色、世界觀等卡片匯出成 Word，或匯出成網頁用瀏覽器打開。');
+    expect(html).toContain('可把角色、世界觀等卡片匯出成 Word、網頁，或匯出成 Excel 方便給人檢閱。');
     expect(html).toContain('把全文或自選章節匯出成一個 Word 或 TXT 檔');
     const tag = html.match(/<button[^>]*data-testid="export-dataset"[^>]*>/)?.[0] ?? '';
     expect(tag).toContain('aria-haspopup="dialog"');

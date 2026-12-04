@@ -29,7 +29,7 @@ import { buildChapterIndex, buildTimelineModel } from './timeline';
 export type DatasetScope = 'all' | 'selected';
 
 /** WO-154：匯出格式。預設 Word；網頁（Wiki）是單一離線 .html。 */
-export type DatasetFormat = 'word' | 'wiki';
+export type DatasetFormat = 'word' | 'wiki' | 'xlsx';
 
 export interface DatasetCategoryOption {
   /** 分類代碼。 */
@@ -241,7 +241,7 @@ export function datasetExportFilename(
   scope: DatasetScope,
   chosen: ReadonlyArray<{ name: string }>,
   now = new Date(),
-  extension: 'docx' | 'html' = 'docx',
+  extension: 'docx' | 'html' | 'xlsx' = 'docx',
 ): string {
   const encoder = new TextEncoder();
   let base = sanitizeDbBasename(title);

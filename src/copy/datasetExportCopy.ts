@@ -7,12 +7,14 @@ import { NEW_BOOK_DEFAULT_TITLE } from './userFacing';
 
 /** 檔案頁按鈕與說明。 */
 export const DATASET_EXPORT_BUTTON = '匯出資料集';
-/** WO-154：說明改成同時提到 Word 與網頁（暫定，待介面文案確認）。 */
-export const DATASET_EXPORT_HINT = '可把角色、世界觀等卡片匯出成 Word，或匯出成網頁用瀏覽器打開。';
+/** WO-155：說明改成同時提到 Word、網頁與 Excel（暫定，待介面文案確認）。 */
+export const DATASET_EXPORT_HINT = '可把角色、世界觀等卡片匯出成 Word、網頁，或匯出成 Excel 方便給人檢閱。';
 
 /** WO-154：選單裡的格式選項（格式列標題沿用 userFacing 的 EXPORT_FORMAT_LEGEND）。 */
 export const DATASET_FORMAT_WORD = 'Word';
 export const DATASET_FORMAT_WIKI = '網頁（Wiki）';
+/** WO-155：Excel（單一 .xlsx）。 */
+export const DATASET_FORMAT_XLSX = 'Excel';
 
 /** 選單標題與範圍選項。 */
 export const DATASET_EXPORT_TITLE = '匯出資料集';
@@ -66,6 +68,22 @@ export function datasetExportDate(now: Date): string {
 /** 檔名裡的範圍標籤。 */
 export const DATASET_FILENAME_LABEL = '資料集';
 export const DATASET_FILENAME_SELECTED = '自選分類';
+
+/** WO-155：Excel 裡的字（暫定，待介面文案確認）。 */
+export const DATASET_XLSX_COLUMNS = {
+  level: '層級',
+  parent: '上層卡',
+  title: '標題',
+  content: '內容',
+  storyTime: '故事時間',
+  storyOrder: '故事順序',
+  chapter: '出現章節',
+  color: '顏色',
+} as const;
+/** 分類名稱清完是空的時，工作表用這個名字。 */
+export const DATASET_XLSX_FALLBACK_SHEET = '分類';
+/** 內容超過 Excel 單格上限時，接在截斷處後面。 */
+export const DATASET_XLSX_TOO_LONG = '……（內容太長，後面沒有放進來）';
 
 /**
  * WO-154：網頁（Wiki）裡的字（暫定，待介面文案確認）。

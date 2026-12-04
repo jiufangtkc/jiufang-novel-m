@@ -3,6 +3,7 @@ import {
   DATASET_EXPORT_TITLE,
   DATASET_FORMAT_WIKI,
   DATASET_FORMAT_WORD,
+  DATASET_FORMAT_XLSX,
   DATASET_NO_CARDS,
   DATASET_PICKER_TITLE,
   DATASET_SCOPE_ALL,
@@ -213,6 +214,7 @@ function DatasetMenu({
   const formats: Array<{ value: DatasetFormat; label: string }> = [
     { value: 'word', label: DATASET_FORMAT_WORD },
     { value: 'wiki', label: DATASET_FORMAT_WIKI },
+    { value: 'xlsx', label: DATASET_FORMAT_XLSX },
   ];
   const scopes: Array<{ value: DatasetScope; label: string }> = [
     { value: 'all', label: DATASET_SCOPE_ALL },

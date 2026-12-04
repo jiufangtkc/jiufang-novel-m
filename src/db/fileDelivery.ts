@@ -19,6 +19,8 @@ export const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordproc
 export const TXT_MIME = 'text/plain;charset=utf-8';
 /** WO-154：資料集網頁（Wiki）。 */
 export const HTML_MIME = 'text/html;charset=utf-8';
+/** WO-155：資料集 Excel。 */
+export const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
 /** 下載連結點擊後多久才釋放物件網址（毫秒）。 */
 export const DOWNLOAD_URL_REVOKE_DELAY_MS = 60_000;
