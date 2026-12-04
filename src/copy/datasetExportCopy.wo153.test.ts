@@ -71,7 +71,7 @@ function everyNewText(): string[] {
     datasetExportDate(new Date(2026, 11, 4)),
     dataset.DATASET_FILENAME_LABEL,
     dataset.DATASET_FILENAME_SELECTED,
-    ...RELEASE_NOTES[0]!.items,
+    ...RELEASE_NOTES[1]!.items,
   ];
 }
 
@@ -154,37 +154,37 @@ describe('WO-153 資料集匯出用字（逐字鎖死）', () => {
 });
 
 describe('WO-153 版號與改版說明', () => {
-  it('版號 0.19.0（WO-155；package.json、package-lock.json 最上層與 packages[""]、APP_VERSION），schema 仍 14', () => {
+  it('版號 0.20.0（WO-156；package.json、package-lock.json 最上層與 packages[""]、APP_VERSION），schema 仍 14', () => {
     const pkg = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as { version: string };
     const lock = JSON.parse(readFileSync(new URL('../../package-lock.json', import.meta.url), 'utf8')) as {
       version: string;
       packages: { '': { version: string } };
     };
-    expect(pkg.version).toBe('0.19.0');
-    expect(lock.version).toBe('0.19.0');
-    expect(lock.packages[''].version).toBe('0.19.0');
-    expect(APP_VERSION).toBe('0.19.0');
+    expect(pkg.version).toBe('0.20.0');
+    expect(lock.version).toBe('0.20.0');
+    expect(lock.packages[''].version).toBe('0.20.0');
+    expect(APP_VERSION).toBe('0.20.0');
     expect(CURRENT_SCHEMA_VERSION).toBe(14);
   });
 
-  it('0.17.0 的改版說明逐字保留（WO-155 起移到第三筆）；0.16.2 以下接在後面且順序不變', () => {
-    expect(RELEASE_NOTES[2]).toEqual({
+  it('0.17.0 的改版說明逐字保留（WO-156 起移到第四筆）；0.16.2 以下接在後面且順序不變', () => {
+    expect(RELEASE_NOTES[3]).toEqual({
       version: '0.17.0',
       items: [
         '檔案頁新增「匯出資料集」：可把角色、世界觀等卡片匯出成一個 Word 檔，方便寫作品介紹或交給合作對象。預設匯出整份資料集，也可以只勾選某幾個分類。最近刪除的卡片不會進這個檔。',
       ],
     });
-    expect(RELEASE_NOTES.slice(3, 8).map((note) => note.version)).toEqual(['0.16.2', '0.16.1', '0.16.0', '0.15.0', '0.14.0']);
+    expect(RELEASE_NOTES.slice(4, 9).map((note) => note.version)).toEqual(['0.16.2', '0.16.1', '0.16.0', '0.15.0', '0.14.0']);
   });
 
   it('0.16.2 與 0.16.1 的改版說明逐字不動', () => {
-    expect(RELEASE_NOTES[3]).toEqual({
+    expect(RELEASE_NOTES[4]).toEqual({
       version: '0.16.2',
       items: [
         '寫作頁的「上次存檔」、首頁的「上次編輯」，在你開啟一份稿子檔後，會改成顯示這份檔最後被存過的時間，不再只記住這個裝置自己上次存檔的時間。請用「開啟稿子」選那份檔才會更新；只從最近清單點進去，不會自己去對雲端。',
       ],
     });
-    expect(RELEASE_NOTES[4]).toEqual({
+    expect(RELEASE_NOTES[5]).toEqual({
       version: '0.16.1',
       items: [
         '在 iPhone、iPad 加到主畫面的 App 裡，頂部狀態列改成獨立一條，不再把書名、章名和右上按鈕蓋成黑黑的。修好上線後，請把主畫面上的圖示刪掉，再從 Safari 加一次，新設定才會生效。',

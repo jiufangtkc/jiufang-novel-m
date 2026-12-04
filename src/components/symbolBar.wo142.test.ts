@@ -15,6 +15,8 @@ function render(showTitles: boolean) {
       textareaRef: { current: null },
       onInsert: () => undefined,
       onCollapse: () => undefined,
+      onViewCards: () => undefined,
+      onViewCardsPointerDown: () => undefined,
       showTitles,
     }),
   );
@@ -33,7 +35,8 @@ describe('WO-142 SymbolBar 結構', () => {
     expect(html).toContain(`aria-label="${copy.SYMBOL_BAR_COLLAPSE_ARIA}"`);
     expect(html).toContain(`>${copy.SYMBOL_BAR_COLLAPSE_LABEL}</button>`);
     const buttons = html.match(/<button\b[^>]*>/g) ?? [];
-    expect(buttons).toHaveLength(15);
+    // WO-156：14 個符號鍵＋收起鈕＋最右端「看卡片」
+    expect(buttons).toHaveLength(16);
     for (const tag of buttons) expect(tag).toContain('type="button"');
   });
 

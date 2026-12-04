@@ -3,10 +3,10 @@
  *
  * 只用假稿與記憶體產生的假文字檔；先略過歡迎導覽；不碰真書稿或 .db。
  * 檢查：
- *  1. 390、1024、1440 寬度的首頁三鈕：順序、文字完整（不被切掉）、不超出視窗左右、有換行時仍整顆在畫面內。
+ *  1. 各寬度的首頁（WO-156 起：兩顆主按鈕＋小字連結「或從文字檔匯入」）：順序、文字完整（不被切掉）、不超出視窗左右、有換行時仍整顆在畫面內。
  *  2. 新開假稿後，檔案頁沒有「匯入文字檔」按鈕，並記錄分組標題現況（標題已改為「匯出」）。
  *  3. 沒匯入過的假稿：統計頁沒有匯入說明與「匯入次數」，紀錄卡沒有「這天從文字檔匯入」「大量刪除」。
- *  4. 首頁按「匯入文字檔」選假 .txt：直接開成新稿子；新稿統計頁有一整句、紀錄卡有匯入日一行、沒有次數與大量刪除。
+ *  4. 首頁按小字連結「或從文字檔匯入」（data-testid="import-text-file"）選假 .txt：直接開成新稿子；新稿統計頁有一整句、紀錄卡有匯入日一行、沒有次數與大量刪除。
  *
  * 環境變數：BASE（預設 http://127.0.0.1:4199）、PLAYWRIGHT_MODULE、CHROMIUM_PATH、QA_DIR、SHOT_DIR、RUN_LABEL。
  * 有任何斷言失敗，結束碼為 1。
@@ -67,7 +67,7 @@ async function createDraft(page, title) {
   await page.waitForTimeout(600);
 }
 
-/** 唯讀量測首頁動作列三顆按鈕。 */
+/** 唯讀量測首頁動作列：兩顆主按鈕＋小字連結（WO-156）。 */
 async function measureHomeButtons(page) {
   return page.evaluate(() => {
     const footer = document.querySelector('.home-actions');
@@ -84,6 +84,8 @@ async function measureHomeButtons(page) {
           top: r.top,
           bottom: r.bottom,
           clipped: b.scrollWidth > b.clientWidth + 1,
+          height: r.height,
+          isLink: b.classList.contains('home-import-link'),
         };
       }),
     };
@@ -96,11 +98,14 @@ async function homeLayoutScene(browser, label, width, height) {
   await openHome(page);
   const m = await measureHomeButtons(page);
   const names = m.buttons.map((b) => b.text);
-  rec(label, '首頁三顆按鈕順序', JSON.stringify(names) === JSON.stringify(['開新稿子', '開啟稿子', '匯入文字檔']), '開新稿子→開啟稿子→匯入文字檔', names.join('→'));
+  rec(label, '首頁順序：兩顆主按鈕＋小字連結', JSON.stringify(names) === JSON.stringify(['開新稿子', '開啟稿子', '或從文字檔匯入']), '開新稿子→開啟稿子→或從文字檔匯入', names.join('→'));
+  rec(label, '只有兩顆大按鈕，匯入是連結樣式', m.buttons.filter((b) => !b.isLink).length === 2 && m.buttons.filter((b) => b.isLink).length === 1, '2 顆主按鈕＋1 個連結', `${m.buttons.filter((b) => !b.isLink).length}＋${m.buttons.filter((b) => b.isLink).length}`);
+  const link = m.buttons.find((b) => b.isLink);
+  rec(label, '小字連結觸控高度至少 44px', Boolean(link) && link.height >= 44, '≥44', link ? Math.round(link.height) : '找不到');
   rec(label, '文字沒有被切掉', m.buttons.every((b) => !b.clipped), '全部未切字', m.buttons.map((b) => b.clipped).join(','));
   rec(label, '沒有超出視窗左右', m.buttons.every((b) => b.left >= 0 && b.right <= m.vw + 0.5), `0～${m.vw}`, m.buttons.map((b) => `${Math.round(b.left)}-${Math.round(b.right)}`).join(' / '));
   const rows = new Set(m.buttons.map((b) => Math.round(b.top)));
-  note(label, '排列', rows.size === 1 ? '三顆同一排' : `分 ${rows.size} 排（窄版換行）`);
+  note(label, '排列', `分 ${rows.size} 排（兩顆主按鈕同一排，連結獨占一行）`);
   await page.screenshot({ path: path.join(SHOT_DIR, `首頁-${label}.png`) });
   await ctx.close();
 }

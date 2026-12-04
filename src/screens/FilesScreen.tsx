@@ -11,6 +11,8 @@ import {
   lastEditDisplay,
   OPEN_DB_HINT,
   openButtonLabel,
+  SAVE_AS_HINT_FILES_APP,
+  SAVE_AS_HINT_PICK,
   stashDraftHint,
   currentFileLine,
   titlePendingNotice,
@@ -173,7 +175,7 @@ export function FilesScreen() {
                 <CloudUploadIcon size={20} />
                 另存專案
               </button>
-              <p className="hint files-action-hint">將稿子存到各類雲端或其他位置</p>
+              <p className="hint files-action-hint">{SAVE_AS_HINT_FILES_APP}</p>
             </>
           ) : (
             <>
@@ -186,7 +188,7 @@ export function FilesScreen() {
                 <CloudUploadIcon size={20} />
                 另存專案
               </button>
-              <p className="hint files-action-hint">將稿子存到各類雲端或其他位置</p>
+              <p className="hint files-action-hint">{SAVE_AS_HINT_PICK}</p>
             </>
           )}
 

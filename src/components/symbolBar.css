@@ -78,6 +78,35 @@
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
 }
+/* WO-156：最右端「看卡片」。只在手機直拿顯示（其他版面維持原入口）；放在捲動區外，固定在可視範圍右端。 */
+.symbol-bar-cards {
+  display: none;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  font-size: 13px;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+html[data-layout="phone-portrait"] .symbol-bar-cards { display: inline-flex; }
+.symbol-bar-cards:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+/* 標點列顯示「看卡片」時，同版面頁首與拇指區的那顆收起，同時只留一顆；標點列收起就回到原入口。 */
+html[data-layout="phone-portrait"] .editor.has-symbol-bar .view-cards-button,
+html[data-layout="phone-portrait"] .editor.has-symbol-bar .thumb-cards-button { display: none; }
+/* 標點列沒顯示、鍵盤也收起時，底部拇指區那顆看得到，就收起頁首那顆（只留一顆）。
+   拇指區被收起（鍵盤開、搜尋縮圖列取代）時這條不成立，頁首那顆照常顯示，手機直拿隨時至少有一顆。 */
+html[data-layout="phone-portrait"] .editor:not(.is-keyboard):has(.thumb-bar:not([hidden])) .view-cards-button { display: none; }
+
 .symbol-key.is-long { width: var(--sb-long); }
 .symbol-key:hover { background: var(--border); }
 .symbol-key:active { background: var(--border); }

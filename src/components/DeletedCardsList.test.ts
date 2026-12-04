@@ -94,7 +94,7 @@ describe('WO-61 最近刪除元件（DeletedCardsList）', () => {
     },
   ];
 
-  it('WO-61 最近刪除元件：頂部說明句隨裝置稱呼換（這支手機／這台電腦／這台平板），且提及從分類清單最下方的「最近刪除」放回來', () => {
+  it('WO-61 最近刪除元件：頂部說明句隨裝置稱呼換（這支手機／這台電腦／這台平板），且提及從分類清單最下方的「最近刪除的卡片」放回來', () => {
     // 預設／手機
     const htmlPhone = renderToStaticMarkup(
       React.createElement(DeletedCardsList, {
@@ -105,7 +105,7 @@ describe('WO-61 最近刪除元件（DeletedCardsList）', () => {
         device: '這支手機',
       }),
     );
-    expect(htmlPhone).toContain('最近刪除的 10 項會留在這支手機，可從分類清單最下方的「最近刪除」放回來');
+    expect(htmlPhone).toContain('最近刪除的 10 項會留在這支手機，可從分類清單最下方的「最近刪除的卡片」放回來');
 
     // 電腦
     const htmlDesktop = renderToStaticMarkup(
@@ -117,7 +117,7 @@ describe('WO-61 最近刪除元件（DeletedCardsList）', () => {
         device: '這台電腦',
       }),
     );
-    expect(htmlDesktop).toContain('最近刪除的 10 項會留在這台電腦，可從分類清單最下方的「最近刪除」放回來');
+    expect(htmlDesktop).toContain('最近刪除的 10 項會留在這台電腦，可從分類清單最下方的「最近刪除的卡片」放回來');
 
     // 平板
     const htmlTablet = renderToStaticMarkup(
@@ -129,7 +129,7 @@ describe('WO-61 最近刪除元件（DeletedCardsList）', () => {
         device: '這台平板',
       }),
     );
-    expect(htmlTablet).toContain('最近刪除的 10 項會留在這台平板，可從分類清單最下方的「最近刪除」放回來');
+    expect(htmlTablet).toContain('最近刪除的 10 項會留在這台平板，可從分類清單最下方的「最近刪除的卡片」放回來');
   });
 
   it('WO-61 最近刪除元件：清單項目顯示卡片標題、所屬分類、子卡片數量與「放回原位置」按鈕', () => {

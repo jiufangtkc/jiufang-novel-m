@@ -379,7 +379,7 @@ a { color: var(--accent); }
 
 .home-actions {
   display: flex;
-  /* WO-120：三顆鈕（開新稿子、開啟稿子、匯入文字檔）窄版放不下時整顆換行，不切字。 */
+  /* 兩顆主按鈕同一排；匯入連結與處理中、錯誤提示各自獨占一行。 */
   flex-wrap: wrap;
   gap: 10px;
   padding: 12px 16px calc(12px + var(--safe-bottom));
@@ -408,7 +408,27 @@ a { color: var(--accent); }
   color: var(--danger);
 }
 
-.home-actions > .button[aria-busy='true'] {
+/* WO-156：首頁「或從文字檔匯入」小字連結；觸控高度至少 44px。 */
+.home-import-link {
+  flex: 1 1 100%;
+  min-height: 44px;
+  padding: 0 8px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 14px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.home-import-link:hover,
+.home-import-link:focus-visible {
+  color: var(--text);
+}
+
+.home-import-link[aria-busy='true'] {
   cursor: progress;
   opacity: 0.75;
 }

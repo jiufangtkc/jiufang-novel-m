@@ -131,7 +131,7 @@ export function deleteConfirmShowsRecoverable(archivePersistOk: boolean): boolea
 /** 刪除確認底下的小字：手機與電腦各一句。 */
 export function deleteRecoverableHint(computer: boolean): string {
   const device = computer ? '這台電腦' : '這支手機';
-  return `最近刪除的 10 項會留在${device}，可從目錄最下方的「最近刪除」放回來`;
+  return `最近刪除的 10 項會留在${device}，可從目錄最下方的「最近刪除的章幕」放回來`;
 }
 
 /**
@@ -143,8 +143,12 @@ export function localDevicePhrase(notPhone: boolean): string {
 }
 
 export function stashDraftHint(notPhone: boolean): string {
-  return `立刻存進${localDevicePhrase(notPhone)}的 App 空間，防止掉字`;
+  return `只留在${localDevicePhrase(notPhone)}的 App 空間，防止掉字`;
 }
+
+/** WO-156：檔案頁「另存專案」下方說明。不能直接寫回檔案的裝置（iPhone、iPad）存到「檔案」App；其餘存到使用者選的位置。 */
+export const SAVE_AS_HINT_FILES_APP = '存一份到「檔案」App';
+export const SAVE_AS_HINT_PICK = '存一份到你選的位置';
 
 /** 從本機儲存空間載入、還沒有編輯時間時，稿子上留的標記。畫面再換成上面那套稱呼。 */
 export const STORED_ON_PHONE_LABEL = '已在手機';
@@ -192,9 +196,10 @@ export function treeDesktopHint(): string {
   return `滑過任一列會出現 ≡，可直接用滑鼠拖。F2 改名、Del 刪除、Alt+↑↓ 移動、${undo} 復原`;
 }
 
-export const TREE_FIND_VERSION = '找回舊版';
-export const TREE_FIND_DELETED = '最近刪除';
-export const TREE_VERSION_EMPTY = '這一章還沒有舊版。';
+export const TREE_FIND_VERSION = '自動留的舊版';
+export const TREE_FIND_DELETED = '最近刪除的章幕';
+export const TREE_VERSION_EMPTY =
+  '這一章還沒有自動留的舊版。也可以到寫作頁「⋯」→「我自己留的版本」看看。';
 export const TREE_VERSION_PREVIEW = '預覽';
 export const TREE_VERSION_READONLY = '這一版只能看，按「用這一版」才會換上。';
 export const TREE_RESTORE_VERSION = '用這一版';
@@ -478,6 +483,8 @@ export const PREPARING_BADGE = '準備中';
 export const FEATURE_IN_PREPARATION = '功能還在準備中。';
 
 export const IMPORT_TEXT_FILE_BUTTON = '匯入文字檔';
+/** WO-156：首頁兩顆主按鈕下方的小字連結（九方 2026-12-05 07:17 核准）。 */
+export const IMPORT_TEXT_FILE_LINK = '或從文字檔匯入';
 /** WO-99：匯入一律開成新稿子，不加進目前這份（原「把文字檔的內容加進這份稿子」）。 */
 export const IMPORT_TEXT_FILE_HINT = '把文字檔的內容開成新稿子';
 /** WO-99：匯入時第一個章名前有文字，放在最前面這一章。 */

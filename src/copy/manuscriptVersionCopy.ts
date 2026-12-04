@@ -6,9 +6,10 @@ import { formatInteger } from '../domain/formatNumber';
  */
 
 // ---- 第 7.1 節：白話工單明列之 19 項暫定用字（逐字照用，暫定，待九方審） ----
-export const VERSION_MENU_OPEN = '版本';
-export const VERSION_SHEET_TITLE = '版本';
-export const VERSION_EMPTY_HINT = '這一章還沒有存過版本。';
+export const VERSION_MENU_OPEN = '我自己留的版本';
+export const VERSION_SHEET_TITLE = '我自己留的版本';
+export const VERSION_EMPTY_HINT =
+  '這一章還沒有自己留的版本。App 自動留的舊版，在目錄長按這一章就找得到。';
 export const VERSION_SAVE_BUTTON = '儲存新版本';
 export const VERSION_NOTE_HINT = '請寫一句備註（可留白）。';
 export const VERSION_NOTE_PLACEHOLDER = '例如「改稿前」';
@@ -46,7 +47,7 @@ export function versionUsageSummary(count: number): string {
 }
 
 export const VERSION_CLOSE_LABEL = '關閉';
-export const VERSION_CLOSE_ARIA = '關閉版本清單';
+export const VERSION_CLOSE_ARIA = '關閉我自己留的版本';
 export const VERSION_BACK_LABEL = '返回';
 export const VERSION_CANCEL_LABEL = '取消';
 export const VERSION_PREVIEW_CONTENT_ARIA = '舊版全文';
@@ -71,7 +72,7 @@ export const VERSION_CORRUPT_HINT =
 
 // ---- 補充防呆與狀態提示（暫定，待九方審） ----
 export const VERSION_READONLY_TOAST = '這份稿子的版本資料目前無法修改。';
-export const VERSION_RESTORE_STALE_TOAST = '章節或內容剛有變動，請再看一次版本清單。';
+export const VERSION_RESTORE_STALE_TOAST = '章節或內容剛有變動，請再看一次「我自己留的版本」。';
 export const VERSION_RESTORE_NO_TARGET_TOAST = '找不到這一章或這個版本，先不換。';
 export const VERSION_UNDO_INVALID_TOAST = '那一章已經不在，沒辦法復原了。';
 export const VERSION_OVER_LIMIT_HINT =

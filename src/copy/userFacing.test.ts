@@ -66,13 +66,17 @@ describe('章節目錄文案', () => {
     expect(copy.contentAfterVersionRestore(true, '現在的字', '舊版的字')).toBe('舊版的字');
     expect(copy.deleteConfirmShowsRecoverable(true)).toBe(true);
     expect(copy.deleteConfirmShowsRecoverable(false)).toBe(false);
-    expect(TREE_FIND_VERSION).toBe('找回舊版');
-    expect(TREE_FIND_DELETED).toBe('最近刪除');
+    // WO-156：兩種舊版改名、最近刪除寫明對象。
+    expect(TREE_FIND_VERSION).toBe('自動留的舊版');
+    expect(TREE_FIND_DELETED).toBe('最近刪除的章幕');
+    expect(copy.TREE_VERSION_EMPTY).toBe(
+      '這一章還沒有自動留的舊版。也可以到寫作頁「⋯」→「我自己留的版本」看看。',
+    );
     expect(deleteRecoverableHint(false)).toBe(
-      '最近刪除的 10 項會留在這支手機，可從目錄最下方的「最近刪除」放回來',
+      '最近刪除的 10 項會留在這支手機，可從目錄最下方的「最近刪除的章幕」放回來',
     );
     expect(deleteRecoverableHint(true)).toBe(
-      '最近刪除的 10 項會留在這台電腦，可從目錄最下方的「最近刪除」放回來',
+      '最近刪除的 10 項會留在這台電腦，可從目錄最下方的「最近刪除的章幕」放回來',
     );
     expect(copy.TREE_PREV_CHAPTER).toBe('上一章');
     expect(copy.TREE_NEXT_CHAPTER).toBe('下一章');
