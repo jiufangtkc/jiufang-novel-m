@@ -30,7 +30,8 @@ describe('WO-154 資料集網頁用字（逐字鎖死）', () => {
   it('選單與說明', () => {
     expect(DATASET_EXPORT_BUTTON).toBe('匯出資料集');
     expect(DATASET_EXPORT_TITLE).toBe('匯出資料集');
-    expect(DATASET_EXPORT_HINT).toBe('可把角色、世界觀等卡片匯出成 Word，或匯出成網頁用瀏覽器打開。');
+    // WO-155：說明改成同時提到 Word、網頁與 Excel。
+    expect(DATASET_EXPORT_HINT).toBe('可把角色、世界觀等卡片匯出成 Word、網頁，或匯出成 Excel 方便給人檢閱。');
     expect(DATASET_FORMAT_WORD).toBe('Word');
     expect(DATASET_FORMAT_WIKI).toBe('網頁（Wiki）');
     expect(EXPORT_FORMAT_LEGEND).toBe('檔案格式');
@@ -61,26 +62,26 @@ describe('WO-154 資料集網頁用字（逐字鎖死）', () => {
 });
 
 describe('WO-154 版號與改版說明', () => {
-  it('版號 0.18.0（package.json、package-lock.json 最上層與 packages[""]、APP_VERSION），schema 仍 14', () => {
+  it('版號 0.19.0（WO-155；package.json、package-lock.json 最上層與 packages[""]、APP_VERSION），schema 仍 14', () => {
     const pkg = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as { version: string };
     const lock = JSON.parse(readFileSync(new URL('../../package-lock.json', import.meta.url), 'utf8')) as {
       version: string;
       packages: { '': { version: string } };
     };
-    expect(pkg.version).toBe('0.18.0');
-    expect(lock.version).toBe('0.18.0');
-    expect(lock.packages[''].version).toBe('0.18.0');
-    expect(APP_VERSION).toBe('0.18.0');
+    expect(pkg.version).toBe('0.19.0');
+    expect(lock.version).toBe('0.19.0');
+    expect(lock.packages[''].version).toBe('0.19.0');
+    expect(APP_VERSION).toBe('0.19.0');
     expect(CURRENT_SCHEMA_VERSION).toBe(14);
   });
 
-  it('改版說明最上面是 0.18.0，用字與白話版一致；0.17.0 接在後面', () => {
-    expect(RELEASE_NOTES[0]).toEqual({
+  it('0.18.0 的改版說明逐字保留（WO-155 起移到第二筆）；0.17.0 接在後面', () => {
+    expect(RELEASE_NOTES[1]).toEqual({
       version: '0.18.0',
       items: [
         '匯出資料集現在可以改選「網頁（Wiki）」：會得到一個能離線打開的網頁，左邊是分類目錄，點卡片就能看完整內容，也有搜尋和時間線。原來的 Word 匯出還在，用法不變。',
       ],
     });
-    expect(RELEASE_NOTES[1]?.version).toBe('0.17.0');
+    expect(RELEASE_NOTES[2]?.version).toBe('0.17.0');
   });
 });

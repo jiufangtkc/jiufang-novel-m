@@ -12,6 +12,13 @@ export interface ReleaseNote {
 }
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  // WO-155（暫定，待九方審）
+  {
+    version: '0.19.0',
+    items: [
+      '匯出資料集現在可以改選「Excel」：會得到一個試算表，一個分類一張工作表，每張卡一列，方便給人檢閱。原來的 Word 和網頁匯出還在，用法不變。',
+    ],
+  },
   // WO-154（暫定，待九方審）
   {
     version: '0.18.0',

@@ -20,6 +20,7 @@ import {
   datasetExportDate,
 } from '../copy/datasetExportCopy';
 import type { DatasetPlan } from './datasetExport';
+import { MARKUP_HINT } from './datasetMarkup';
 import { A4_HEIGHT_TWIP, A4_WIDTH_TWIP, DOCX_HALF_POINTS, MARGIN_TWIP, PARAGRAPH_SPACING, RUN_PROPS, xmlSafeText } from './docxExport';
 
 /**
@@ -274,12 +275,6 @@ function blockParagraphs(token: Token, indentLeft: number, context: BuildContext
 
 const countNewlines = (text: string) => (text.match(/\n/g) ?? []).length;
 const trailingNewlines = (text: string) => /\n*$/.exec(text)![0].length;
-
-/**
- * 有沒有任何可能被當成標記的字元。沒有的話整張卡逐字按行輸出（不經過解析器）；
- * 有的話才解析。兩條路徑對「沒有標記的內容」的結果一樣：一行一段、空行也是一段。
- */
-const MARKUP_HINT = /[*_`~|\\<[\]]|^ {0,3}(?:#{1,6}|>)(?:[ \t]|$)|^[ \t]*(?:[-+]|\d+[.)])(?:[ \t]|$)|^[ \t]*[-=]{2,}[ \t]*$/m;
 
 /** 卡片內容轉成段落。內容是空字串時不產生任何段落。 */
 export function contentParagraphs(content: string, indentLeft: number, context: BuildContext): Paragraph[] {
