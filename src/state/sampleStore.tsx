@@ -118,6 +118,8 @@ import {
   type TransferEventRecord,
 } from './importEvents';
 import type { docxBytes } from '../domain/docxExport';
+import type { datasetDocxBytes } from '../domain/datasetDocx';
+import { datasetExportFilename, planDatasetExport, type DatasetScope } from '../domain/datasetExport';
 import {
   fullTextExportFilename,
   planExport,
@@ -2818,6 +2820,11 @@ export interface SampleActions {
     request: FullTextExportRequest,
     options?: { prepared?: PreparedExport; isCancelled?: () => boolean },
   ) => Promise<FullTextExportOutcome>;
+  /** WO-153：匯出資料集（Word、整份／自選分類）。不寫 .db、不記匯出事件。 */
+  exportDataset: (
+    request: DatasetExportRequest,
+    options?: { prepared?: PreparedDataset; isCancelled?: () => boolean },
+  ) => Promise<DatasetExportOutcome>;
   openWithPicker: (options?: OpenDuplicateOptions) => Promise<{ id: string; chapterId: string | null } | null>;
   stashDraft: () => Promise<void>;
   renameBook: (projectId: string, rawTitle: string) => {
@@ -3933,6 +3940,118 @@ export async function runFullTextExport(input: {
       newEventId: input.newEventId,
       snapshot: input.snapshot,
     });
+  } finally {
+    busy.current = false;
+  }
+}
+
+/** WO-153：一次匯出資料集的要求。selected（分類代碼）只在 scope = 'selected' 時使用。 */
+export interface DatasetExportRequest {
+  projectId: string;
+  scope: DatasetScope;
+  selected?: ReadonlySet<string>;
+}
+
+/** WO-153：已產生好、等待交付的資料集檔案（手勢失效後再點「儲存檔案」用的也是這一份）。 */
+export interface PreparedDataset {
+  projectId: string;
+  scope: DatasetScope;
+  file: File;
+}
+
+/** WO-153：資料集匯出結果。沒有計次欄位，因為這條路不寫任何紀錄。 */
+export type DatasetExportOutcome =
+  | { kind: 'delivered'; via: 'shared' | 'downloaded' }
+  | { kind: 'cancelled' }
+  | { kind: 'needs-gesture'; prepared: PreparedDataset }
+  | { kind: 'empty' }
+  | { kind: 'failed' }
+  | { kind: 'busy' };
+
+/**
+ * WO-153：產生要交付的資料集檔案。只讀記憶體裡活著的卡片（getProjectCards），
+ * 不讀最近刪除的紀錄、不讀磁碟上的 .db。沒有可輸出的卡回 'empty'（不交付空檔）；產生失敗回 'failed'。
+ */
+export async function prepareDatasetExport(input: {
+  state: SampleState;
+  request: DatasetExportRequest;
+  now?: Date;
+  buildDocx?: typeof datasetDocxBytes;
+}): Promise<PreparedDataset | 'empty' | 'failed'> {
+  const { state, request } = input;
+  const project = state.projects.find((item) => item.id === request.projectId);
+  if (!project) return 'failed';
+  const settings = getProjectCategorySettings(state, request.projectId);
+  const plan = planDatasetExport({
+    bookTitle: project.title,
+    source: {
+      cards: getProjectCards(state, request.projectId),
+      categoryOrder: settings.categoryOrder,
+      categoriesMeta: settings.categoriesMeta,
+    },
+    nodes: project.nodes,
+    scope: request.scope,
+    selected: request.selected,
+  });
+  if (plan.cardCount === 0) return 'empty';
+  const now = input.now ?? new Date();
+  try {
+    // Word 產生器（docx 套件）只在真的要匯出時才載入，不拖慢 App 開啟。
+    const bytes = await (input.buildDocx ?? (await import('../domain/datasetDocx')).datasetDocxBytes)(plan, now);
+    const filename = datasetExportFilename(project.title, request.scope, plan.chosen, now);
+    return { projectId: request.projectId, scope: request.scope, file: makeExportFile(bytes, filename, DOCX_MIME) };
+  } catch {
+    return 'failed';
+  }
+}
+
+/** 已成功交付的 prepared；同一份檔案不重複交付。 */
+const deliveredDatasets = new WeakSet<PreparedDataset>();
+
+/**
+ * WO-153：匯出資料集主流程。產生期間與交付期間鎖住，重複點擊回 'busy'。
+ * 與 runFullTextExport 不同：交付成功後什麼都不記（不寫匯出事件、不寫 .db、不動 lastExportMs／lastProjectSaveMs）。
+ */
+export async function runDatasetExport(input: {
+  request: DatasetExportRequest;
+  getState: () => SampleState;
+  busy: { current: boolean };
+  deliver?: (file: File, mode?: DeliveryMode) => Promise<DeliveryResult>;
+  now?: () => Date;
+  buildDocx?: typeof datasetDocxBytes;
+  isCancelled?: () => boolean;
+  /** 已備妥（手勢失效後再點「儲存檔案」）時直接交付這一份，不重新產生。 */
+  prepared?: PreparedDataset;
+}): Promise<DatasetExportOutcome> {
+  const { busy } = input;
+  if (busy.current) return { kind: 'busy' };
+  busy.current = true;
+  try {
+    const prepared =
+      input.prepared ??
+      (await prepareDatasetExport({
+        state: input.getState(),
+        request: input.request,
+        now: (input.now ?? (() => new Date()))(),
+        buildDocx: input.buildDocx,
+      }));
+    if (prepared === 'empty') return { kind: 'empty' };
+    if (prepared === 'failed') return { kind: 'failed' };
+    if (input.isCancelled?.()) return { kind: 'cancelled' };
+    if (deliveredDatasets.has(prepared)) return { kind: 'busy' };
+    let result: DeliveryResult;
+    try {
+      result = await (input.deliver ?? ((file: File, mode?: DeliveryMode) => deliverFile(file, undefined, mode)))(
+        prepared.file,
+        input.prepared ? 'download' : 'auto',
+      );
+    } catch {
+      return { kind: 'failed' };
+    }
+    if (result === 'cancelled') return { kind: 'cancelled' };
+    if (result === 'needs-gesture') return { kind: 'needs-gesture', prepared };
+    deliveredDatasets.add(prepared);
+    return { kind: 'delivered', via: result };
   } finally {
     busy.current = false;
   }
@@ -5242,6 +5361,7 @@ export function SampleProvider({
   }, []);
   const importBusyRef = useRef(false);
   const exportBusyRef = useRef(false);
+  const datasetBusyRef = useRef(false);
   // WO-110：手機暫存稿（loadStoredBooks）回復完成或確定讀不到後才是 true。
   const [deviceLoaded, setDeviceLoaded] = useState(false);
 
@@ -6067,6 +6187,14 @@ export function SampleProvider({
           dispatch,
           store: deviceStore(),
           busy: exportBusyRef,
+          prepared: options?.prepared,
+          isCancelled: options?.isCancelled,
+        }),
+      exportDataset: (request, options) =>
+        runDatasetExport({
+          request,
+          getState: () => stateRef.current,
+          busy: datasetBusyRef,
           prepared: options?.prepared,
           isCancelled: options?.isCancelled,
         }),

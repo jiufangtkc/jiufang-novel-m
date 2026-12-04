@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { ManuscriptNotFound } from '../components/ManuscriptNotFound';
 import { useNavigate, useParams } from 'react-router-dom';
 import { CloudUploadIcon, DownloadIcon, FolderIcon, HomeIcon, SaveIcon } from '../components/Icons';
@@ -15,15 +15,18 @@ import {
   currentFileLine,
   titlePendingNotice,
 } from '../copy/userFacing';
+import { DATASET_EXPORT_BUTTON, DATASET_EXPORT_HINT } from '../copy/datasetExportCopy';
 import { FILE_SIZE_LARGE_HINT } from '../copy/manuscriptVersionCopy';
 import { canPickLocalFiles } from '../db/browserDisk';
 import { isLargeBookFile } from '../domain/bookFileSize';
+import { datasetCategoryOptions } from '../domain/datasetExport';
 import { useBookSpaceSize } from './useBookSpaceSize';
 import { formatLastExportLabel, formatLastProjectSave, latestEditTimestamp, latestSaveTimestamp } from '../domain/saveClock';
 import { useLayout } from '../layout';
-import { useProject, useSample } from '../state/sampleStore';
+import { getProjectCards, getProjectCategorySettings, useProject, useSample } from '../state/sampleStore';
 import { appSpaceStatusLine } from './filesStatus';
 import { filesPageLayout } from './filesPageLayout';
+import { DatasetExportDialog } from './DatasetExportDialog';
 import { ExportDialog } from './ExportDialog';
 import { useOpenManuscriptFile } from './useOpenManuscriptFile';
 import './importExport.css';
@@ -42,6 +45,19 @@ export function FilesScreen() {
   const openFile = useOpenManuscriptFile();
   const [exportOpen, setExportOpen] = useState(false);
   const exportButtonRef = useRef<HTMLButtonElement>(null);
+  // WO-153：匯出資料集有自己的選單與焦點回位，不併進「匯出稿子」。
+  const [datasetOpen, setDatasetOpen] = useState(false);
+  const datasetButtonRef = useRef<HTMLButtonElement>(null);
+  // 勾選清單用的可見分類與活卡張數；只在選單開著時才算，並維持同一份陣列，避免選單裡的同步動作反覆觸發。
+  const datasetCategories = useMemo(() => {
+    if (!datasetOpen || !project) return [];
+    const settings = getProjectCategorySettings(state, project.id);
+    return datasetCategoryOptions({
+      cards: getProjectCards(state, project.id),
+      categoryOrder: settings.categoryOrder,
+      categoriesMeta: settings.categoriesMeta,
+    });
+  }, [datasetOpen, state, project]);
   const computer = useComputerLayout();
   // WO-150：這份稿在 App 空間超過 10 MiB 時給一句溫和提醒（讀不到大小就不顯示）。
   const spaceBytes = useBookSpaceSize(
@@ -69,6 +85,11 @@ export function FilesScreen() {
   const closeExport = () => {
     setExportOpen(false);
     exportButtonRef.current?.focus();
+  };
+  const openDataset = () => setDatasetOpen(true);
+  const closeDataset = () => {
+    setDatasetOpen(false);
+    datasetButtonRef.current?.focus();
   };
 
   return (
@@ -255,7 +276,44 @@ export function FilesScreen() {
               <small>{EXPORT_FULL_TEXT_HINT}</small>
             </span>
           </button>
+          {/* WO-153：匯出資料集（決-1：「匯出全文」下面另開獨立選單）。 */}
+          <button
+            ref={datasetButtonRef}
+            type="button"
+            className="setting-row"
+            data-testid="export-dataset"
+            aria-haspopup="dialog"
+            onClick={openDataset}
+          >
+            <span className="setting-icon" aria-hidden="true">
+              <svg
+                width="22"
+                height="22"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <rect x="3.5" y="4.5" width="17" height="6" rx="1.5" />
+                <rect x="3.5" y="13.5" width="17" height="6" rx="1.5" />
+              </svg>
+            </span>
+            <span>
+              <strong>{DATASET_EXPORT_BUTTON}</strong>
+              <small>{DATASET_EXPORT_HINT}</small>
+            </span>
+          </button>
         </section>
+        {datasetOpen ? (
+          <DatasetExportDialog
+            projectId={project.id}
+            categories={datasetCategories}
+            onClose={closeDataset}
+            onExport={(request, options) => actions.exportDataset(request, options)}
+          />
+        ) : null}
         {exportOpen ? (
           <ExportDialog
             projectId={project.id}
