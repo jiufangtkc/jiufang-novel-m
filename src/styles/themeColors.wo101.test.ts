@@ -347,7 +347,11 @@ describe('WO-101：最終色票表工程注意事項', () => {
     }
     const tsx = SOURCE_FILES.filter((f) => !f.endsWith('demoCards.ts'));
     expect(tsx.length).toBeGreaterThan(50);
-    for (const file of tsx) expect(readFileSync(file, 'utf8'), file).not.toMatch(/#e5c07b/i);
+    // 與上面 CSS 相同：只允許 --search-current 變數定義（匯出網頁的內嵌樣式也用同一顆色）。
+    for (const file of tsx) {
+      const src = readFileSync(file, 'utf8').replace(/--search-current: #E5C07B;/g, '');
+      expect(src, file).not.toMatch(/#e5c07b/i);
+    }
     const demo = readFileSync(new URL('../data/demoCards.ts', import.meta.url), 'utf8');
     expect(demo.match(/#e5c07b/gi)?.length).toBe(4);
   });

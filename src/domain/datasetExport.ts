@@ -11,9 +11,10 @@ import type { DemoCard } from '../data/demoCards';
 import type { FileCard } from '../db/projectFile';
 import { sanitizeDbBasename } from './bookTitle';
 import { CATEGORY_TIMELINE, resolveVisibleCategories } from './cardCategories';
+import { isDefaultCardColor, normalizeHexColor } from './cardColors';
 import { buildCardTree, type CardTreeNode } from './cards';
 import { localStamp } from './fullTextExport';
-import { buildChapterIndex } from './timeline';
+import { buildChapterIndex, buildTimelineModel } from './timeline';
 
 /**
  * WO-153：資料集匯出（Word）的內容規劃。純函式，不碰 .db、不寫事件。
@@ -21,10 +22,14 @@ import { buildChapterIndex } from './timeline';
  * - 分類清單只取 resolveVisibleCategories（不含 ai_chat 等隱藏分類）。
  * - 只讀「活著的」卡片（呼叫端傳進來的 cards）；最近刪除的 deletedCards 不會經過這裡。
  * - 各分類內用 buildCardTree 的前序走訪（根卡依 sort_order，子卡在母卡之後，level 0..2），與畫面展開狀態無關。
- * - 不輸出 color、extraColumns、id、parent_id、is_collapsed。
+ * - 不把 extraColumns、is_collapsed、sort_order 寫進規劃。預設色不寫入 color。
+ * - WO-154 起，規劃內保留網頁用的 id、parentId 與非預設色；Word 檔仍不寫這些內部欄位。
  */
 
 export type DatasetScope = 'all' | 'selected';
+
+/** WO-154：匯出格式。預設 Word；網頁（Wiki）是單一離線 .html。 */
+export type DatasetFormat = 'word' | 'wiki';
 
 export interface DatasetCategoryOption {
   /** 分類代碼。 */
@@ -36,6 +41,20 @@ export interface DatasetCategoryOption {
 }
 
 export interface DatasetCardEntry {
+  /** WO-154：網頁用。卡片代號只用來在規劃內對應母子與連結，不會寫進網頁檔。 */
+  id: string;
+  /** WO-154：網頁用。同分類樹裡的母卡代號；最上層是 null。 */
+  parentId: string | null;
+  /** WO-154：網頁用。原本卡名去掉首尾空白後是否非空（空的才用後備字，也不參與自動連結）。 */
+  titled: boolean;
+  /** WO-154：網頁用。合格且非預設色的 #rrggbb（小寫）；預設色或不合格是空字串。 */
+  color: string;
+  /** WO-154：網頁用。時間軸卡的故事時間（去空白）；其他分類一律空字串。 */
+  storyTime: string;
+  /** WO-154：網頁用。時間軸卡連到的章名（去空白）；沒有或章已不存在是空字串。 */
+  chapterTitle: string;
+  /** WO-154：網頁用。時間軸卡「故事裡第 N 件」的 N；沒有有效排序是 null。 */
+  storyOrder: number | null;
   level: number;
   /** 卡名；去掉首尾空白後是空的就用後備字。 */
   title: string;
@@ -51,6 +70,16 @@ export interface DatasetSection {
   cards: DatasetCardEntry[];
 }
 
+/** WO-154：網頁時間線上的一則事件（只有最上層時間軸事件，依故事順序）。 */
+export interface DatasetTimelineEvent {
+  /** 對應 DatasetCardEntry.id。 */
+  id: string;
+  /** 倒敘（沿用 buildTimelineModel 的判斷）。 */
+  flashback: boolean;
+  /** 還沒寫進任何章（未連章，或連的章已不存在）。 */
+  unassigned: boolean;
+}
+
 export interface DatasetPlan {
   bookTitle: string;
   /** 範圍實際選到的可見分類（依畫面順序），不論有沒有卡。 */
@@ -59,6 +88,8 @@ export interface DatasetPlan {
   sections: DatasetSection[];
   /** 要輸出的卡片總數。0 代表沒有可輸出的內容。 */
   cardCount: number;
+  /** WO-154：網頁時間線事件。本次範圍沒有輸出時間軸卡時是空陣列。Word 不使用。 */
+  timeline: DatasetTimelineEvent[];
 }
 
 export interface DatasetSource {
@@ -100,10 +131,14 @@ export function countDatasetCards(
   return total;
 }
 
-function flatten(nodes: readonly CardTreeNode[], out: Array<{ card: CardLike; level: number }> = []) {
+function flatten(
+  nodes: readonly CardTreeNode[],
+  parentId: string | null = null,
+  out: Array<{ card: CardLike; level: number; parentId: string | null }> = [],
+) {
   for (const node of nodes) {
-    out.push({ card: node.card, level: node.level });
-    flatten(node.children, out);
+    out.push({ card: node.card, level: node.level, parentId });
+    flatten(node.children, node.card.id, out);
   }
   return out;
 }
@@ -111,23 +146,36 @@ function flatten(nodes: readonly CardTreeNode[], out: Array<{ card: CardLike; le
 function entryOf(
   card: CardLike,
   level: number,
+  parentId: string | null,
   categoryId: string,
   chapters: ReadonlyMap<string, { title: string }>,
 ): DatasetCardEntry {
   const trimmed = card.title.replace(/\r\n|\r|\n/g, ' ').trim();
   const supplements: string[] = [];
+  let storyTime = '';
+  let chapterTitle = '';
+  let storyOrder: number | null = null;
   if (categoryId === CATEGORY_TIMELINE) {
-    const storyTime = typeof card.storyTime === 'string' ? card.storyTime.trim() : '';
+    storyTime = typeof card.storyTime === 'string' ? card.storyTime.trim() : '';
     if (storyTime !== '') supplements.push(datasetStoryTimeLine(storyTime));
     const chapter = card.chapterId != null ? chapters.get(card.chapterId) : undefined;
-    const chapterTitle = chapter?.title.trim() ?? '';
+    chapterTitle = chapter?.title.trim() ?? '';
     if (chapterTitle !== '') supplements.push(datasetChapterLine(chapterTitle));
     const order = card.timelineOrder;
     if (typeof order === 'number' && Number.isInteger(order) && order >= 0) {
-      supplements.push(datasetStoryOrderLine(order + 1));
+      storyOrder = order + 1;
+      supplements.push(datasetStoryOrderLine(storyOrder));
     }
   }
+  const color = normalizeHexColor(card.color);
   return {
+    id: card.id,
+    parentId,
+    titled: trimmed !== '',
+    color: color === null || isDefaultCardColor(color) ? '' : color,
+    storyTime,
+    chapterTitle,
+    storyOrder,
     level,
     title: trimmed === '' ? DATASET_UNTITLED_CARD : trimmed,
     content: card.content,
@@ -156,18 +204,27 @@ export function planDatasetExport(input: {
   let cardCount = 0;
   for (const category of chosen) {
     if (category.count === 0) continue;
-    const entries = flatten(buildCardTree(source.cards as readonly DemoCard[], category.id)).map(({ card, level }) =>
-      entryOf(card, level, category.id, chapters),
+    const entries = flatten(buildCardTree(source.cards as readonly DemoCard[], category.id)).map(
+      ({ card, level, parentId }) => entryOf(card, level, parentId, category.id, chapters),
     );
     if (entries.length === 0) continue;
     sections.push({ categoryId: category.id, categoryName: category.name, cards: entries });
     cardCount += entries.length;
   }
+  // 時間線沿用既有的故事順序與倒敘判斷；只有本次真的輸出了時間軸卡才排。
+  const timeline: DatasetTimelineEvent[] = sections.some((section) => section.categoryId === CATEGORY_TIMELINE)
+    ? buildTimelineModel(source.cards, input.nodes ?? []).storyEvents.map((event) => ({
+        id: event.id,
+        flashback: event.isFlashback,
+        unassigned: event.isUnassigned,
+      }))
+    : [];
   return {
     bookTitle: input.bookTitle,
     chosen: chosen.map((item) => ({ id: item.id, name: item.name })),
     sections,
     cardCount,
+    timeline,
   };
 }
 
@@ -177,12 +234,14 @@ const FILENAME_MAX_TOTAL_BYTES = 255;
  * 檔名：整份「書名_資料集_時間戳.docx」；只選一個分類「書名_資料集_分類名_時間戳.docx」；
  * 選兩個以上「書名_資料集_自選分類_時間戳.docx」。書名與分類名都經 sanitizeDbBasename；
  * 完整檔名超過 255 位元組時先縮短書名，不夠再縮短分類名。
+ * WO-154：副檔名由 extension 決定（預設 docx，網頁傳 'html'），其餘規則不變。
  */
 export function datasetExportFilename(
   title: string,
   scope: DatasetScope,
   chosen: ReadonlyArray<{ name: string }>,
   now = new Date(),
+  extension: 'docx' | 'html' = 'docx',
 ): string {
   const encoder = new TextEncoder();
   let base = sanitizeDbBasename(title);
@@ -191,7 +250,7 @@ export function datasetExportFilename(
     label = chosen.length === 1 ? sanitizeDbBasename(chosen[0]!.name) : DATASET_FILENAME_SELECTED;
   }
   const build = () =>
-    `${base}_${DATASET_FILENAME_LABEL}${label === null ? '' : `_${label}`}_${localStamp(now)}.docx`;
+    `${base}_${DATASET_FILENAME_LABEL}${label === null ? '' : `_${label}`}_${localStamp(now)}.${extension}`;
   const shrink = (value: string) => sanitizeDbBasename(Array.from(value).slice(0, -1).join(''));
   while (encoder.encode(build()).length > FILENAME_MAX_TOTAL_BYTES && Array.from(base).length > 1) {
     base = shrink(base);

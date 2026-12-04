@@ -161,7 +161,7 @@ describe('WO-153 匯出資料集選單狀態', () => {
 });
 
 describe('WO-153 匯出資料集畫面', () => {
-  it('選單：標題「匯出資料集」，範圍只有「整份資料集／自選分類」，預設整份；沒有 Word／TXT 格式選項', () => {
+  it('選單：標題「匯出資料集」，範圍只有「整份資料集／自選分類」，預設整份；沒有 TXT 格式選項（WO-154 起格式列只有 Word／網頁）', () => {
     const html = renderDialog();
     expect(html).toContain('role="dialog"');
     expect(html).toContain('aria-modal="true"');
@@ -252,7 +252,7 @@ describe('WO-153 檔案頁入口（決-1：獨立選單，不塞進「匯出稿�
     expect(full).toBeGreaterThan(-1);
     expect(dataset).toBeGreaterThan(full);
     expect(html).toContain('匯出資料集');
-    expect(html).toContain('把角色、世界觀等卡片匯出成一個 Word 檔');
+    expect(html).toContain('可把角色、世界觀等卡片匯出成 Word，或匯出成網頁用瀏覽器打開。');
     expect(html).toContain('把全文或自選章節匯出成一個 Word 或 TXT 檔');
     const tag = html.match(/<button[^>]*data-testid="export-dataset"[^>]*>/)?.[0] ?? '';
     expect(tag).toContain('aria-haspopup="dialog"');

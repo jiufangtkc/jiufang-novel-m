@@ -12,6 +12,13 @@ export interface ReleaseNote {
 }
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  // WO-154（暫定，待九方審）
+  {
+    version: '0.18.0',
+    items: [
+      '匯出資料集現在可以改選「網頁（Wiki）」：會得到一個能離線打開的網頁，左邊是分類目錄，點卡片就能看完整內容，也有搜尋和時間線。原來的 Word 匯出還在，用法不變。',
+    ],
+  },
   // WO-153（暫定，待九方審）
   {
     version: '0.17.0',

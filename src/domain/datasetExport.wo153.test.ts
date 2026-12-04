@@ -176,10 +176,11 @@ describe('WO-153 規劃輸出內容', () => {
     expect(plan('all', undefined, cards).sections[0]!.cards[0]!.content).toBe('\n　　前面空行與全形空格\n\n');
   });
 
-  it('不輸出顏色、id、母卡代號、收合狀態與未知欄位', () => {
+  it('規劃不寫入收合狀態、未知欄位、排序欄與預設色；自選色不以原始大寫寫入', () => {
     const cards = datasetFixtureCards().map((item) => (item.id === 'ch-3' ? { ...item, extraColumns: { secret: '不該出現的欄位' } } : item));
     const text = JSON.stringify(plan('all', undefined, cards));
-    for (const leak of ['FF0000', '#3C3F41', 'ch-1', 'parent', 'is_collapsed', '不該出現的欄位', 'sort_order']) {
+    // WO-154 起規劃內會保留網頁用的 id、parentId 與非預設色；Word 檔不寫這些，見 datasetDocx.wo153。
+    for (const leak of ['FF0000', '#3C3F41', 'is_collapsed', '不該出現的欄位', 'sort_order']) {
       expect(text).not.toContain(leak);
     }
   });

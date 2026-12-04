@@ -119,7 +119,8 @@ import {
 } from './importEvents';
 import type { docxBytes } from '../domain/docxExport';
 import type { datasetDocxBytes } from '../domain/datasetDocx';
-import { datasetExportFilename, planDatasetExport, type DatasetScope } from '../domain/datasetExport';
+import { datasetExportFilename, planDatasetExport, type DatasetFormat, type DatasetScope } from '../domain/datasetExport';
+import type { datasetWikiHtml } from '../domain/datasetWikiHtml';
 import {
   fullTextExportFilename,
   planExport,
@@ -127,7 +128,7 @@ import {
   type ExportFormat,
   type ExportScope,
 } from '../domain/fullTextExport';
-import { DOCX_MIME, TXT_MIME, deliverFile, makeExportFile, type DeliveryMode, type DeliveryResult } from '../db/fileDelivery';
+import { DOCX_MIME, HTML_MIME, TXT_MIME, deliverFile, makeExportFile, type DeliveryMode, type DeliveryResult } from '../db/fileDelivery';
 import { countBookWords } from '../domain/wordCount';
 import { canSaveSummary, normalizeSummary } from '../domain/chapterOutline';
 import { startedMsFromProjectId } from '../domain/staleSaveReminder';
@@ -3948,6 +3949,8 @@ export async function runFullTextExport(input: {
 /** WO-153：一次匯出資料集的要求。selected（分類代碼）只在 scope = 'selected' 時使用。 */
 export interface DatasetExportRequest {
   projectId: string;
+  /** WO-154：沒給就是 Word（與 0.17.0 相同）。 */
+  format?: DatasetFormat;
   scope: DatasetScope;
   selected?: ReadonlySet<string>;
 }
@@ -3977,6 +3980,7 @@ export async function prepareDatasetExport(input: {
   request: DatasetExportRequest;
   now?: Date;
   buildDocx?: typeof datasetDocxBytes;
+  buildWiki?: typeof datasetWikiHtml;
 }): Promise<PreparedDataset | 'empty' | 'failed'> {
   const { state, request } = input;
   const project = state.projects.find((item) => item.id === request.projectId);
@@ -3996,6 +4000,16 @@ export async function prepareDatasetExport(input: {
   if (plan.cardCount === 0) return 'empty';
   const now = input.now ?? new Date();
   try {
+    if (request.format === 'wiki') {
+      // WO-154：網頁（Wiki）是單一離線 .html；產生器同樣只在真的要匯出時才載入。
+      const html = (input.buildWiki ?? (await import('../domain/datasetWikiHtml')).datasetWikiHtml)(plan, now);
+      const filename = datasetExportFilename(project.title, request.scope, plan.chosen, now, 'html');
+      return {
+        projectId: request.projectId,
+        scope: request.scope,
+        file: makeExportFile(new TextEncoder().encode(html), filename, HTML_MIME),
+      };
+    }
     // Word 產生器（docx 套件）只在真的要匯出時才載入，不拖慢 App 開啟。
     const bytes = await (input.buildDocx ?? (await import('../domain/datasetDocx')).datasetDocxBytes)(plan, now);
     const filename = datasetExportFilename(project.title, request.scope, plan.chosen, now);
@@ -4019,6 +4033,7 @@ export async function runDatasetExport(input: {
   deliver?: (file: File, mode?: DeliveryMode) => Promise<DeliveryResult>;
   now?: () => Date;
   buildDocx?: typeof datasetDocxBytes;
+  buildWiki?: typeof datasetWikiHtml;
   isCancelled?: () => boolean;
   /** 已備妥（手勢失效後再點「儲存檔案」）時直接交付這一份，不重新產生。 */
   prepared?: PreparedDataset;
@@ -4034,6 +4049,7 @@ export async function runDatasetExport(input: {
         request: input.request,
         now: (input.now ?? (() => new Date()))(),
         buildDocx: input.buildDocx,
+        buildWiki: input.buildWiki,
       }));
     if (prepared === 'empty') return { kind: 'empty' };
     if (prepared === 'failed') return { kind: 'failed' };

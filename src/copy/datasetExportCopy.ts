@@ -7,7 +7,12 @@ import { NEW_BOOK_DEFAULT_TITLE } from './userFacing';
 
 /** 檔案頁按鈕與說明。 */
 export const DATASET_EXPORT_BUTTON = '匯出資料集';
-export const DATASET_EXPORT_HINT = '把角色、世界觀等卡片匯出成一個 Word 檔';
+/** WO-154：說明改成同時提到 Word 與網頁（暫定，待介面文案確認）。 */
+export const DATASET_EXPORT_HINT = '可把角色、世界觀等卡片匯出成 Word，或匯出成網頁用瀏覽器打開。';
+
+/** WO-154：選單裡的格式選項（格式列標題沿用 userFacing 的 EXPORT_FORMAT_LEGEND）。 */
+export const DATASET_FORMAT_WORD = 'Word';
+export const DATASET_FORMAT_WIKI = '網頁（Wiki）';
 
 /** 選單標題與範圍選項。 */
 export const DATASET_EXPORT_TITLE = '匯出資料集';
@@ -61,3 +66,33 @@ export function datasetExportDate(now: Date): string {
 /** 檔名裡的範圍標籤。 */
 export const DATASET_FILENAME_LABEL = '資料集';
 export const DATASET_FILENAME_SELECTED = '自選分類';
+
+/**
+ * WO-154：網頁（Wiki）裡的字（暫定，待介面文案確認）。
+ * 帶 {n}、{q} 的是範本，由網頁裡的腳本把數字與（已跳脫的）搜尋字換進去。
+ */
+export const DATASET_WIKI_LABELS = {
+  menu: '目錄',
+  navLabel: '分類目錄',
+  searchPlaceholder: '搜尋卡片',
+  home: '首頁',
+  timeline: '時間線',
+  root: DATASET_DOC_SUBTITLE,
+  children: '子卡（{n}）',
+  related: '相關卡片',
+  flashback: '倒敘',
+  unassigned: '還沒寫進任何章',
+  searchTitle: '搜尋結果',
+  searchEmpty: '請輸入要找的字。',
+  searchNone: '沒有找到含「{q}」的卡片。',
+  searchHits: '找到 {n} 張含「{q}」的卡片。',
+  notFound: '找不到這張卡片。',
+  categoryCount: '{name}　{n} 張',
+  statCategories: '{n} 個分類',
+  statCards: '{n} 張卡片',
+  statEvents: '{n} 則時間軸事件',
+  timelineTeaser: '照故事裡發生的先後，把 {n} 則事件排成一條。點進去就可以逐則打開。',
+  timelineLegend: '照故事裡發生的先後，由上往下排。',
+  timelineFlashbackNote: '表示讀者較晚讀到、故事裡卻更早發生。',
+  timelineNote: '時間軸分類裡的卡片仍可從目錄一張張打開。這條時間線只放最上層的事件，子卡不會出現在線上。',
+} as const;

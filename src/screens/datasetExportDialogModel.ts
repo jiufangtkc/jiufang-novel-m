@@ -2,19 +2,23 @@ import {
   countDatasetCards,
   pruneDatasetSelection,
   type DatasetCategoryOption,
+  type DatasetFormat,
   type DatasetScope,
 } from '../domain/datasetExport';
 import type { PreparedDataset } from '../state/sampleStore';
 
 /**
  * WO-153：匯出資料集選單的畫面狀態。純函式，方便在沒有瀏覽器的測試裡逐步操作。
- * 與正文匯出的 exportDialogModel 分開：沒有格式選擇，選取集合是分類代碼，不是章節代號。
+ * 與正文匯出的 exportDialogModel 分開：選取集合是分類代碼，不是章節代號。
+ * WO-154 起有格式選擇（Word／網頁），預設 Word；範圍規則兩種格式共用。
  *
  * - 預設整份；切到自選分類時預設全選（分類通常只有幾個，從全部再取消比較快）。
  * - 自選清單裡的修改先放在 draft，按「確定」才套用；按「取消」捨棄這次修改、保留進入前的選取。
  * - 至少勾一個分類才能確定。
  */
 export interface DatasetDialogState {
+  /** WO-154：匯出格式，預設 Word。 */
+  format: DatasetFormat;
   scope: DatasetScope;
   /** 已確定的自選分類（分類代碼）。 */
   selected: ReadonlySet<string>;
@@ -28,6 +32,7 @@ export interface DatasetDialogState {
 }
 
 export type DatasetDialogEvent =
+  | { type: 'format'; format: DatasetFormat }
   | { type: 'scope'; scope: DatasetScope }
   | { type: 'open-picker' }
   | { type: 'toggle'; id: string }
@@ -45,6 +50,7 @@ export function initialDatasetDialogState(
 ): DatasetDialogState {
   const all = new Set(options.map((item) => item.id));
   return {
+    format: 'word',
     scope: 'all',
     selected: all,
     view: 'menu',
@@ -58,6 +64,10 @@ export function initialDatasetDialogState(
 
 export function datasetDialogReducer(state: DatasetDialogState, event: DatasetDialogEvent): DatasetDialogState {
   switch (event.type) {
+    case 'format':
+      // 處理中不可改；換格式要作廢已備妥的檔（副檔名與內容都不同），但不動已選的範圍。
+      if (state.busy) return state;
+      return { ...state, format: event.format, prepared: null, message: null };
     case 'scope':
       if (state.busy) return state;
       return { ...state, scope: event.scope, prepared: null, message: null };
