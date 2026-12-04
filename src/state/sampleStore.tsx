@@ -129,6 +129,7 @@ import { DOCX_MIME, TXT_MIME, deliverFile, makeExportFile, type DeliveryMode, ty
 import { countBookWords } from '../domain/wordCount';
 import { canSaveSummary, normalizeSummary } from '../domain/chapterOutline';
 import { startedMsFromProjectId } from '../domain/staleSaveReminder';
+import { usableFileTimeMs } from '../domain/saveClock';
 import { type FileCard, type FileLog, type FileProjectInfo } from '../db/projectFile';
 import { appSpace } from '../db/browserSpace';
 import {
@@ -4129,6 +4130,8 @@ interface OpenDatabaseManuscriptInput {
   onClearConflict?: (bookKey: string) => void;
   importBookFn?: typeof importBook;
   now?: Date;
+  /** WO-152：所選檔的修改時間（File.lastModified）；真正載入後才寫成這個裝置的 lastProjectSaveMs。 */
+  fileModifiedMs?: number | null;
   /** WO-143：取目前的稿子清單、最近清單與存檔紀錄；和 askDuplicate 一起傳才會先認「同一本」。 */
   getState?: () => Pick<
     SampleState,
@@ -4146,6 +4149,8 @@ async function openDatabaseManuscriptImpl(
   input: OpenDatabaseManuscriptInput,
 ): Promise<{ id: string; chapterId: string | null } | null> {
   let replaceId: string | null = null;
+  // WO-152 決-2：取代時，舊稿原本記得的存檔時間，供新稿在讀不到檔案時間時沿用（舊稿 saveMeta 會隨舊稿刪掉）。
+  let inheritedTimes: InheritedSaveTimes | undefined;
   if (input.askDuplicate && input.getState) {
     // 先只讀：決定之前不寫 App 空間、本機儲存、targets、事件紀錄。
     const opened = await readBookBytes(input.filename, input.bytes, 'pending-open', input.now);
@@ -4186,14 +4191,21 @@ async function openDatabaseManuscriptImpl(
       if (choice === 'replace') {
         // 只有同一本才提供「取代」；同名但不是同一本回「取代」就當作取消，不動任何東西。
         if (found.kind !== 'same-book') return null;
-        if (stillThere) replaceId = existing.id;
+        if (stillThere) {
+          replaceId = existing.id;
+          const oldMeta = input.getState().saveMeta[existing.id];
+          inheritedTimes = {
+            projectSaveMs: usableFileTimeMs(oldMeta?.lastProjectSaveMs),
+            exportMs: usableFileTimeMs(oldMeta?.lastExportMs),
+          };
+        }
       } else if (choice === 'keep-separate' && found.kind === 'same-book') {
         // 同一本不提供「另外留下」，避免副本繼續堆上去。
         return null;
       }
     }
   }
-  const book = await openAndAttachBook(input);
+  const book = await openAndAttachBook({ ...input, inheritedTimes });
   if (replaceId && replaceId !== book.key && input.removeOld) {
     // 審查必修 4：刪舊的之前，先把舊代號底下的匯入／匯出事件按事件代號合併到新代號，次數才不會因取代而減少。
     carryOverTransferEvents({
@@ -4289,7 +4301,14 @@ function carryOverTransferEvents(input: {
   }
 }
 
+interface InheritedSaveTimes {
+  projectSaveMs: number | null;
+  exportMs: number | null;
+}
+
 async function openAndAttachBook(input: {
+  /** WO-152：取代時帶入舊稿原有的時間；只在新稿自己沒有對應時間時才沿用。 */
+  inheritedTimes?: InheritedSaveTimes;
   filename: string;
   bytes: Uint8Array;
   diskFile: DiskFile | null;
@@ -4299,6 +4318,7 @@ async function openAndAttachBook(input: {
   onClearConflict?: (bookKey: string) => void;
   importBookFn?: typeof importBook;
   now?: Date;
+  fileModifiedMs?: number | null;
 }): Promise<ImportedBook> {
   const rawFingerprint = await fingerprintBytes(input.bytes).catch(() => null);
   const exportedAt = input.store
@@ -4334,7 +4354,14 @@ async function openAndAttachBook(input: {
   input.onClearConflict?.(book.key);
   input.dispatch(attachActionForBook(book, { updatedLabel: '剛剛' }));
   // WO-77：開回的正是這個裝置另存出去的那份檔，「上次另存」沿用當時時間。
-  if (exportedAt != null) input.dispatch({ type: 'record-export', projectId: book.key, atMs: exportedAt });
+  // WO-152：有可用的檔案修改時間時，另存時間只認 WO-77 指紋還原的那個；舊稿的另存時間已不屬於這份檔，不帶過來。
+  // 讀不到可用檔案時間時，才沿用取代前舊稿記得的另存時間（決-2 退路）。
+  const fileTimeMs = usableFileTimeMs(input.fileModifiedMs);
+  const exportMs = exportedAt ?? (fileTimeMs == null ? (input.inheritedTimes?.exportMs ?? null) : null);
+  if (exportMs != null) input.dispatch({ type: 'record-export', projectId: book.key, atMs: exportMs });
+  // 真正載入所選檔後，「上次存檔」改採該檔的修改時間；讀不到可用時間就沿用舊稿的存檔時間，沒有就不寫。
+  const projectSaveMs = fileTimeMs ?? input.inheritedTimes?.projectSaveMs ?? null;
+  if (projectSaveMs != null) input.dispatch({ type: 'record-project-save', projectId: book.key, atMs: projectSaveMs });
   return book;
 }
 
@@ -5971,6 +5998,7 @@ export function SampleProvider({
           filename: file.name,
           bytes,
           diskFile: diskFile ?? null,
+          fileModifiedMs: file.lastModified,
           dispatch,
           env: getSaveEnv(),
           store: deviceStore(),
@@ -5990,6 +6018,7 @@ export function SampleProvider({
           filename: picked.file.name,
           bytes: copy,
           diskFile: picked.file,
+          fileModifiedMs: picked.lastModified,
           dispatch,
           env: getSaveEnv(),
           store: deviceStore(),

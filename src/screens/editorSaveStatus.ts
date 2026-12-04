@@ -52,6 +52,11 @@ export function unifiedFocusSaveLabel(options: {
   now?: Date;
 }): string {
   const now = options.now ?? new Date();
+  // WO-152：恢復自動存檔、過期沒存檔提醒時，仍要看得到檔案時間（提醒與動作入口照舊）。
+  const withFileTime = (reminder: string): string =>
+    options.lastFileSaveMs == null
+      ? reminder
+      : `${reminder} · ${lastFileSavedLabel(formatLastProjectSave(options.lastFileSaveMs, now))}`;
   if (options.isSample || options.headerKind === 'none') {
     return options.lastLocalSaveMs != null
       ? `已暫存 ${formatClockTime(new Date(options.lastLocalSaveMs))}`
@@ -63,11 +68,11 @@ export function unifiedFocusSaveLabel(options: {
     case 'stash-failed':
       return STASH_FAILED_BADGE;
     case 'needs-permission':
-      return AUTOSAVE_RESUME_BADGE;
+      return withFileTime(AUTOSAVE_RESUME_BADGE);
     case 'failed':
       return AUTOSAVE_FAILED_BADGE;
     case 'stale':
-      return staleSaveReminder(options.staleDays ?? 3);
+      return withFileTime(staleSaveReminder(options.staleDays ?? 3));
     case 'unsaved':
       return AUTOSAVE_UNSAVED_BADGE;
     case 'time': {

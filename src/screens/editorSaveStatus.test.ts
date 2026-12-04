@@ -5,6 +5,7 @@ import {
   AUTOSAVE_UNSAVED_BADGE,
   SAVE_CONFLICT_BADGE,
   STASH_FAILED_BADGE,
+  staleSaveReminder,
 } from '../copy/userFacing';
 import { editorSaveStatus, unifiedFocusSaveLabel } from './editorSaveStatus';
 
@@ -124,7 +125,33 @@ describe('正文存檔狀態', () => {
         lastLocalSaveMs: saved,
         now,
       }),
+    ).toBe(`${AUTOSAVE_RESUME_BADGE} · 上次存檔 14:46`);
+
+    // WO-152：沒有可用檔案時間時，提醒文字維持原樣；過期提醒有檔案時間時兩者並列。
+    expect(
+      unifiedFocusSaveLabel({
+        headerKind: 'needs-permission',
+        isSample: false,
+        staleDays: null,
+        lastFileSaveMs: null,
+        autoSaveActive: false,
+        lastSaveWasAuto: false,
+        lastLocalSaveMs: null,
+        now,
+      }),
     ).toBe(AUTOSAVE_RESUME_BADGE);
+    expect(
+      unifiedFocusSaveLabel({
+        headerKind: 'stale',
+        isSample: false,
+        staleDays: 4,
+        lastFileSaveMs: saved,
+        autoSaveActive: false,
+        lastSaveWasAuto: false,
+        lastLocalSaveMs: saved,
+        now,
+      }),
+    ).toBe(`${staleSaveReminder(4)} · 上次存檔 14:46`);
 
     expect(
       unifiedFocusSaveLabel({

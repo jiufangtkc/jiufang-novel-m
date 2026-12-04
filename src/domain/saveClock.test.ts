@@ -1,5 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { formatLastExportLabel, formatClockTime, latestSaveTimestamp } from './saveClock';
+import { formatLastExportLabel, formatClockTime, latestSaveTimestamp, usableFileTimeMs } from './saveClock';
+
+describe('WO-152 usableFileTimeMs', () => {
+  it('有限且大於 0 的 number 才可用；很接近現在也可用', () => {
+    expect(usableFileTimeMs(1)).toBe(1);
+    expect(usableFileTimeMs(1_764_468_000_000)).toBe(1_764_468_000_000);
+    expect(usableFileTimeMs(Date.now())).not.toBeNull();
+  });
+
+  it('0、NaN、負數、無限大、非數字都視為讀不到', () => {
+    for (const bad of [0, -1, Number.NaN, Number.POSITIVE_INFINITY, null, undefined, '123', {}]) {
+      expect(usableFileTimeMs(bad)).toBeNull();
+    }
+  });
+});
 
 describe('存檔時間顯示', () => {
   it('今天另存會寫「今天 HH:MM」', () => {
