@@ -1,6 +1,8 @@
 import { useEffect, useReducer, useRef } from 'react';
 import {
   DATASET_EXPORT_TITLE,
+  DATASET_FORMAT_WIKI,
+  DATASET_FORMAT_WORD,
   DATASET_NO_CARDS,
   DATASET_PICKER_TITLE,
   DATASET_SCOPE_ALL,
@@ -13,6 +15,7 @@ import {
   EXPORT_CANCEL,
   EXPORT_CONFIRM,
   EXPORT_DEVICE_FAIL,
+  EXPORT_FORMAT_LEGEND,
   EXPORT_PICKER_CANCEL,
   EXPORT_PICKER_DONE,
   EXPORT_READY_HINT,
@@ -22,7 +25,7 @@ import {
   EXPORT_SELECT_NONE,
   EXPORT_WORKING,
 } from '../copy/userFacing';
-import type { DatasetCategoryOption, DatasetScope } from '../domain/datasetExport';
+import type { DatasetCategoryOption, DatasetFormat, DatasetScope } from '../domain/datasetExport';
 import type { DatasetExportOutcome, DatasetExportRequest, PreparedDataset } from '../state/sampleStore';
 import {
   datasetDialogReducer,
@@ -92,7 +95,7 @@ export function DatasetExportDialog({
     if (!prepared && datasetExportDisabled(state, categories)) return;
     send({ type: 'start' });
     const outcome = await onExport(
-      { projectId, scope: state.scope, selected: state.selected },
+      { projectId, format: state.format, scope: state.scope, selected: state.selected },
       { prepared, isCancelled: () => cancelledRef.current },
     );
     if (cancelledRef.current) return;
@@ -207,6 +210,10 @@ function DatasetMenu({
   send: Send;
 }) {
   const message = datasetStandingMessage(state, categories);
+  const formats: Array<{ value: DatasetFormat; label: string }> = [
+    { value: 'word', label: DATASET_FORMAT_WORD },
+    { value: 'wiki', label: DATASET_FORMAT_WIKI },
+  ];
   const scopes: Array<{ value: DatasetScope; label: string }> = [
     { value: 'all', label: DATASET_SCOPE_ALL },
     { value: 'selected', label: DATASET_SCOPE_SELECTED },
@@ -216,6 +223,21 @@ function DatasetMenu({
       <h2 id="dataset-dialog-title" ref={titleRef} tabIndex={-1}>
         {DATASET_EXPORT_TITLE}
       </h2>
+      <fieldset className="export-fieldset" disabled={state.busy}>
+        <legend>{EXPORT_FORMAT_LEGEND}</legend>
+        {formats.map((item) => (
+          <label key={item.value} className="export-choice" data-testid={`dataset-format-${item.value}`}>
+            <input
+              type="radio"
+              name="dataset-format"
+              value={item.value}
+              checked={state.format === item.value}
+              onChange={() => send({ type: 'format', format: item.value })}
+            />
+            <span>{item.label}</span>
+          </label>
+        ))}
+      </fieldset>
       <fieldset className="export-fieldset" disabled={state.busy}>
         <legend>{EXPORT_SCOPE_LEGEND}</legend>
         {scopes.map((item) => (
