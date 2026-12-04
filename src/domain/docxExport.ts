@@ -33,12 +33,13 @@ export const A4_HEIGHT_TWIP = 16838;
 /** 2.54 公分＝1 英吋＝1440 twip。 */
 export const MARGIN_TWIP = 1440;
 
-const RUN_PROPS = {
+/** WO-153：資料集 Word 與正文 Word 共用同一份字型與行距，只加 export，不複製。 */
+export const RUN_PROPS = {
   font: { ascii: DOCX_FONT, hAnsi: DOCX_FONT, eastAsia: DOCX_FONT, cs: DOCX_FONT },
   size: DOCX_HALF_POINTS,
 } satisfies Partial<IRunOptions>;
 
-const PARAGRAPH_SPACING = { before: 0, after: 0, line: 240, lineRule: LineRuleType.AUTO };
+export const PARAGRAPH_SPACING ={ before: 0, after: 0, line: 240, lineRule: LineRuleType.AUTO };
 
 /**
  * XML 1.0 不允許的控制字元（Tab、LF、CR 以外的 C0 控制字元、U+FFFE／U+FFFF、落單的代理字元）。

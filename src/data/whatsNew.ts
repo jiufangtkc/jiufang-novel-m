@@ -12,6 +12,13 @@ export interface ReleaseNote {
 }
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  // WO-153（暫定，待九方審）
+  {
+    version: '0.17.0',
+    items: [
+      '檔案頁新增「匯出資料集」：可把角色、世界觀等卡片匯出成一個 Word 檔，方便寫作品介紹或交給合作對象。預設匯出整份資料集，也可以只勾選某幾個分類。最近刪除的卡片不會進這個檔。',
+    ],
+  },
   // WO-152（暫定，待九方審）
   {
     version: '0.16.2',

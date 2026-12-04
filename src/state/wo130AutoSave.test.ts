@@ -946,10 +946,11 @@ describe('WO-137／WO-138／WO-139／WO-140／WO-141／WO-143／WO-142／WO-144�
       packages: { '': { version: string } };
     };
     const whatsNewSrc = readFileSync(new URL('../data/whatsNew.ts', import.meta.url), 'utf8');
-    expect(pkg.version).toBe('0.16.2');
-    expect(lock.version).toBe('0.16.2');
-    expect(lock.packages[''].version).toBe('0.16.2');
-    expect(APP_VERSION).toBe('0.16.2');
+    expect(pkg.version).toBe('0.17.0');
+    expect(lock.version).toBe('0.17.0');
+    expect(lock.packages[''].version).toBe('0.17.0');
+    expect(APP_VERSION).toBe('0.17.0');
+    expect(whatsNewSrc).toContain('WO-153（暫定，待九方審）');
     expect(whatsNewSrc).toContain('WO-152（暫定，待九方審）');
     expect(whatsNewSrc).toContain('WO-151（暫定，待九方審）');
     expect(whatsNewSrc).toContain('WO-150（暫定，待九方審）');
@@ -967,18 +968,19 @@ describe('WO-137／WO-138／WO-139／WO-140／WO-141／WO-143／WO-142／WO-144�
     expect(whatsNewSrc).toContain('WO-138（暫定，待九方審）');
     expect(whatsNewSrc).toContain('WO-137（暫定，待九方審）');
 
-    expect(RELEASE_NOTES[0]?.version).toBe('0.16.2');
-    expect(RELEASE_NOTES[1]?.version).toBe('0.16.1');
-    expect(RELEASE_NOTES[2]?.version).toBe('0.16.0');
-    expect(RELEASE_NOTES[3]?.version).toBe('0.15.0');
-    expect(RELEASE_NOTES[4]?.version).toBe('0.14.0');
-    expect(RELEASE_NOTES[5]?.version).toBe('0.13.0');
-    expect(RELEASE_NOTES[6]?.version).toBe('0.12.1');
-    expect(RELEASE_NOTES[7]?.version).toBe('0.12.0');
-    expect(RELEASE_NOTES[8]?.version).toBe('0.11.0');
-    expect(RELEASE_NOTES[9]?.version).toBe('0.10.0');
-    expect(RELEASE_NOTES[10]?.version).toBe('0.9.1');
-    expect(RELEASE_NOTES[11]?.version).toBe('0.9.0');
+    expect(RELEASE_NOTES[0]?.version).toBe('0.17.0');
+    expect(RELEASE_NOTES[1]?.version).toBe('0.16.2');
+    expect(RELEASE_NOTES[2]?.version).toBe('0.16.1');
+    expect(RELEASE_NOTES[3]?.version).toBe('0.16.0');
+    expect(RELEASE_NOTES[4]?.version).toBe('0.15.0');
+    expect(RELEASE_NOTES[5]?.version).toBe('0.14.0');
+    expect(RELEASE_NOTES[6]?.version).toBe('0.13.0');
+    expect(RELEASE_NOTES[7]?.version).toBe('0.12.1');
+    expect(RELEASE_NOTES[8]?.version).toBe('0.12.0');
+    expect(RELEASE_NOTES[9]?.version).toBe('0.11.0');
+    expect(RELEASE_NOTES[10]?.version).toBe('0.10.0');
+    expect(RELEASE_NOTES[11]?.version).toBe('0.9.1');
+    expect(RELEASE_NOTES[12]?.version).toBe('0.9.0');
     expect(findReleaseNote('0.9.0')?.items).toEqual([
       '版本清單新增「比較」：可逐字對照任一份舊版與現在這一章的差異，並自動統計增減字數與改動段數',
       '連續未改動的段落會先收起來，只留前後各一段方便對照，點一下即可展開原文',

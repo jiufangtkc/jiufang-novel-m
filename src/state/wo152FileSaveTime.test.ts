@@ -505,7 +505,7 @@ describe('WO-152：開檔兩條路都帶到修改時間', () => {
 });
 
 describe('WO-152：版號與改版說明', () => {
-  it('版號 0.16.2、schema 仍 14、改版說明在最上面且 0.16.1 逐字保留', () => {
+  it('版號已升 0.17.0（WO-153）、schema 仍 14、0.16.2 的改版說明移到第二筆且 0.16.1 逐字保留', () => {
     const pkg = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as {
       version: string;
     };
@@ -513,17 +513,17 @@ describe('WO-152：版號與改版說明', () => {
       version: string;
       packages: { '': { version: string } };
     };
-    expect(pkg.version).toBe('0.16.2');
-    expect(lock.version).toBe('0.16.2');
-    expect(lock.packages[''].version).toBe('0.16.2');
+    expect(pkg.version).toBe('0.17.0');
+    expect(lock.version).toBe('0.17.0');
+    expect(lock.packages[''].version).toBe('0.17.0');
     expect(CURRENT_SCHEMA_VERSION).toBe(14);
-    expect(RELEASE_NOTES[0]).toEqual({
+    expect(RELEASE_NOTES[1]).toEqual({
       version: '0.16.2',
       items: [
         '寫作頁的「上次存檔」、首頁的「上次編輯」，在你開啟一份稿子檔後，會改成顯示這份檔最後被存過的時間，不再只記住這個裝置自己上次存檔的時間。請用「開啟稿子」選那份檔才會更新；只從最近清單點進去，不會自己去對雲端。',
       ],
     });
-    expect(RELEASE_NOTES[1]).toEqual({
+    expect(RELEASE_NOTES[2]).toEqual({
       version: '0.16.1',
       items: [
         '在 iPhone、iPad 加到主畫面的 App 裡，頂部狀態列改成獨立一條，不再把書名、章名和右上按鈕蓋成黑黑的。修好上線後，請把主畫面上的圖示刪掉，再從 Safari 加一次，新設定才會生效。',
@@ -532,7 +532,7 @@ describe('WO-152：版號與改版說明', () => {
   });
 
   it('新增用字不含常見簡體字與中國用語（「准」「只」是繁體也常用，不列入）', () => {
-    const top = RELEASE_NOTES[0]!.items.join('');
+    const top = RELEASE_NOTES[1]!.items.join('');
     for (const char of '这个们还开关说么为见后从两乐书页应当发会来对样储时间转') {
       expect(top.includes(char)).toBe(false);
     }
