@@ -86,7 +86,12 @@ export function diskFileFromHandle(handle: FileSystemFileHandle): DiskFile & { s
   };
 }
 
-export async function pickExistingDatabase(): Promise<{ bytes: Uint8Array; file: DiskFile } | null> {
+export async function pickExistingDatabase(): Promise<{
+  bytes: Uint8Array;
+  file: DiskFile;
+  /** WO-152：所選檔的修改時間（File.lastModified），供開檔後顯示「上次存檔」。 */
+  lastModified: number;
+} | null> {
   const host = pickerWindow();
   if (!host.showOpenFilePicker) return null;
   try {
@@ -98,7 +103,8 @@ export async function pickExistingDatabase(): Promise<{ bytes: Uint8Array; file:
     if (!handle) return null;
     // WO-121：開檔只讀，不索取寫入權限（含背景呼叫）。把手留著，第一次存檔時由 saveProject 的 ensurePermission 才問。
     const file = diskFileFromHandle(handle);
-    return { bytes: await file.read(), file };
+    const raw = await handle.getFile();
+    return { bytes: new Uint8Array(await raw.arrayBuffer()), file, lastModified: raw.lastModified };
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') return null;
     throw error;

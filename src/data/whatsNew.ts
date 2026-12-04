@@ -12,6 +12,13 @@ export interface ReleaseNote {
 }
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  // WO-152（暫定，待九方審）
+  {
+    version: '0.16.2',
+    items: [
+      '寫作頁的「上次存檔」、首頁的「上次編輯」，在你開啟一份稿子檔後，會改成顯示這份檔最後被存過的時間，不再只記住這個裝置自己上次存檔的時間。請用「開啟稿子」選那份檔才會更新；只從最近清單點進去，不會自己去對雲端。',
+    ],
+  },
   // WO-151（暫定，待九方審）
   {
     version: '0.16.1',

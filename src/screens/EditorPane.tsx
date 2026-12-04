@@ -1634,6 +1634,18 @@ export function EditorPane({
             onSaveAs={() => void actions.saveProjectAs()}
           />
         )}
+        {/* WO-152：恢復自動存檔、過期提醒時，緊鄰多一行檔案時間（提醒與入口照舊）。 */}
+        {(headerKind === 'stale' || headerKind === 'needs-permission') && lastFileSaveMs != null ? (
+          <SaveHeaderStatus
+            kind="time"
+            canPickFiles={canPickLocalFiles()}
+            lastFileSaveMs={lastFileSaveMs}
+            autoSaveActive={false}
+            lastSaveWasAuto={false}
+            onResumeAutoSave={() => undefined}
+            onSave={saveFromReminder}
+          />
+        ) : null}
       </header>
       {dictVisible && dictWhere === 'floating' ? (
         <DictButton

@@ -307,6 +307,15 @@ describe('WO-130 乙段：頁首存檔標示狀態與四版面 DOM 恆定', () =
     const staleHtml = renderEditor(stale.state, stale.projectId, stale.chapter, 'phone-portrait');
     expect(staleHtml).toContain('data-testid="stale-save-reminder"');
     expect(staleHtml).not.toContain('data-testid="save-header-status"');
+
+    // WO-152：已有檔案時間又滿 3 天時，過期提醒與「上次存檔 時間」並列，時間不被遮住
+    const staleWithFileTime = makeNonSampleBookState({ savedAtMs: fourDaysAgo });
+    for (const m of MODES) {
+      const html = renderEditor(staleWithFileTime.state, staleWithFileTime.projectId, staleWithFileTime.chapter, m);
+      expect(html).toContain('data-testid="stale-save-reminder"');
+      expect(html).toContain('data-save-header-kind="time"');
+      expect(html).toContain('上次存檔');
+    }
   });
 });
 

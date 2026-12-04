@@ -28,6 +28,15 @@ export function formatLastProjectSave(timestampMs: number | null, now = new Date
   return `${formatCalendarDateFromDate(when, now)} ${formatClockTime(when)}`;
 }
 
+/**
+ * WO-152：開檔時讀到的檔案修改時間（File.lastModified）是否可用。
+ * 必須是有限的 number 且嚴格大於 0；0、NaN、負數、非數字都視為讀不到。
+ * 不因為「很接近現在」就丟棄。可用時回傳該值，否則回傳 null。
+ */
+export function usableFileTimeMs(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null;
+}
+
 export function latestSaveTimestamp(meta: {
   lastAutoSaveMs: number | null;
   lastManualSaveMs: number | null;

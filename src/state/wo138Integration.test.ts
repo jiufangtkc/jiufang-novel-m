@@ -3,8 +3,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { APP_VERSION } from '../copy/aboutCopy';
 import { findReleaseNote, RELEASE_NOTES as ALL_RELEASE_NOTES } from '../data/whatsNew';
 
-// WO-151：最新一版是 0.16.1（其後 0.16.0、0.15.0）；以下舊條目逐字不動，改從第四筆（0.14.0）起比對。
-const RELEASE_NOTES = ALL_RELEASE_NOTES.slice(3);
+// WO-152：最新一版是 0.16.2（其後 0.16.1、0.16.0、0.15.0）；以下舊條目逐字不動，改從第五筆（0.14.0）起比對。
+const RELEASE_NOTES = ALL_RELEASE_NOTES.slice(4);
 import { createDirectoryAppSpace, createMemoryDirectory } from '../db/appSpace';
 import * as browserSpace from '../db/browserSpace';
 import { readBookBytes, writeBookBytes } from '../db/library';
@@ -314,13 +314,14 @@ describe('WO-138 第 7 段：跨版本相容、完整端到端與 0.6.0 整合�
       version: string;
       packages: { '': { version: string } };
     };
-    expect(pkg.version).toBe('0.16.1');
-    expect(lock.version).toBe('0.16.1');
-    expect(lock.packages[''].version).toBe('0.16.1');
-    expect(APP_VERSION).toBe('0.16.1');
-    expect(ALL_RELEASE_NOTES[0]?.version).toBe('0.16.1');
-    expect(ALL_RELEASE_NOTES[1]?.version).toBe('0.16.0');
-    expect(ALL_RELEASE_NOTES[2]?.version).toBe('0.15.0');
+    expect(pkg.version).toBe('0.16.2');
+    expect(lock.version).toBe('0.16.2');
+    expect(lock.packages[''].version).toBe('0.16.2');
+    expect(APP_VERSION).toBe('0.16.2');
+    expect(ALL_RELEASE_NOTES[0]?.version).toBe('0.16.2');
+    expect(ALL_RELEASE_NOTES[1]?.version).toBe('0.16.1');
+    expect(ALL_RELEASE_NOTES[2]?.version).toBe('0.16.0');
+    expect(ALL_RELEASE_NOTES[3]?.version).toBe('0.15.0');
     expect(RELEASE_NOTES[0]).toEqual({
       version: '0.14.0',
       items: [
