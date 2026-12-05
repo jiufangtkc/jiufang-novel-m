@@ -16,9 +16,18 @@ import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 const repoRoot = new URL('../..', import.meta.url).pathname;
+/** 沒指定環境變數時，用 Playwright 自己認得的安裝位置（GitHub 自動檢查裝完 Chromium 後就在那裡）；最後才退回 box 上的舊路徑。 */
+function playwrightChromiumPath(): string {
+  try {
+    return createRequire(import.meta.url)('playwright').chromium.executablePath() || '';
+  } catch {
+    return '';
+  }
+}
 const CHROMIUM =
   process.env.CHROMIUM_PATH ||
   process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ||
+  playwrightChromiumPath() ||
   '/home/box/.cache/ms-playwright/chromium-1148/chrome-linux/chrome';
 
 const MIME = {

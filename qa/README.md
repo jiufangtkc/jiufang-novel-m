@@ -24,7 +24,7 @@ npm run build
 npx vite preview --host 127.0.0.1 --port 4173 --strictPort
 ```
 
-Playwright 不是專案依賴，載入方式與 `scripts/` 目錄既有腳本相同，請設定 `PLAYWRIGHT_MODULE`（指向本機 playwright 套件，例如其 `index.js`）。若瀏覽器執行檔不在 Playwright 預設位置，再設 `CHROMIUM_PATH`。
+Playwright 是專案的開發依賴（`devDependencies`，版本 1.49.1），`npm ci` 之後就有；GitHub 的自動檢查也會用它跑瀏覽器測試（`qa/` 這批手動腳本除外）。第一次請先 `npx playwright install chromium`。腳本載入 Playwright 的方式與 `scripts/` 目錄既有腳本相同：若要指定別處的 playwright 套件，設定 `PLAYWRIGHT_MODULE`（例如其 `index.js`）。若瀏覽器執行檔不在 Playwright 預設位置，再設 `CHROMIUM_PATH`。
 
 ```bash
 export PLAYWRIGHT_MODULE=...   # 本機 playwright 模組路徑
@@ -44,6 +44,10 @@ BASE=http://127.0.0.1:4173 node qa/存檔再開/wo69-甲乙不串稿.mjs
 - `RUN_LABEL` / `RUN_INDEX`：產出資料夾或次數編號
 - `QA_DIR`、`OUT_DIR`、`WO66_DIR`、`WO67_DIR`：產出位置；未設時寫入 `test-results/qa/`（已列入 `.gitignore`）
 - `LAYOUTS`：`存檔再開/run.mjs` 可只跑部分版面，例如 `LAYOUTS=phone-portrait`
+
+## 新寫的腳本不准強制點擊
+
+新寫的畫面測試不准用 `force: true`、`dispatchEvent(`、`.evaluate(` 這類強制點擊或直接觸發，請用真實點擊（`locator.click()`）；被擋住點不到，就是要回報的問題。舊的違規另開單清，目前凍結在 `src/testing/noForceClick.allowlist.json`，只能減少、不能增加。
 
 ## 不會進倉庫的東西
 

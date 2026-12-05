@@ -1,10 +1,6 @@
-import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { APP_VERSION } from '../copy/aboutCopy';
-import { findReleaseNote, RELEASE_NOTES as ALL_RELEASE_NOTES } from '../data/whatsNew';
-
-// WO-156：最新一版是 0.20.0（其後 0.19.0、0.18.0、0.17.0、0.16.2、0.16.1、0.16.0、0.15.0）；以下舊條目逐字不動，改從第九筆（0.14.0）起比對。
-const RELEASE_NOTES = ALL_RELEASE_NOTES.slice(8);
+import { findReleaseNote } from '../data/whatsNew';
+import { expectReleaseNoteOrder, expectVersionsConsistent, releaseNote } from '../testing/versionGuard';
 import { createDirectoryAppSpace, createMemoryDirectory } from '../db/appSpace';
 import * as browserSpace from '../db/browserSpace';
 import { readBookBytes, writeBookBytes } from '../db/library';
@@ -305,76 +301,57 @@ describe('WO-138 第 7 段：跨版本相容、完整端到端與 0.6.0 整合�
   });
 
   it('版號 0.14.0 與改版說明一致（0.13.0、0.12.1、0.12.0、0.11.0、0.10.0、0.9.1 與 0.9.0 以下舊條目不動）', () => {
-    const pkg = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as {
-      version: string;
-    };
-    const lock = JSON.parse(
-      readFileSync(new URL('../../package-lock.json', import.meta.url), 'utf8'),
-    ) as {
-      version: string;
-      packages: { '': { version: string } };
-    };
-    expect(pkg.version).toBe('0.20.0');
-    expect(lock.version).toBe('0.20.0');
-    expect(lock.packages[''].version).toBe('0.20.0');
-    expect(APP_VERSION).toBe('0.20.0');
-    expect(ALL_RELEASE_NOTES[0]?.version).toBe('0.20.0');
-    expect(ALL_RELEASE_NOTES[1]?.version).toBe('0.19.0');
-    expect(ALL_RELEASE_NOTES[2]?.version).toBe('0.18.0');
-    expect(ALL_RELEASE_NOTES[3]?.version).toBe('0.17.0');
-    expect(ALL_RELEASE_NOTES[4]?.version).toBe('0.16.2');
-    expect(ALL_RELEASE_NOTES[5]?.version).toBe('0.16.1');
-    expect(ALL_RELEASE_NOTES[6]?.version).toBe('0.16.0');
-    expect(ALL_RELEASE_NOTES[7]?.version).toBe('0.15.0');
-    expect(RELEASE_NOTES[0]).toEqual({
+    expectVersionsConsistent();
+    expectReleaseNoteOrder(['0.19.0','0.18.0','0.17.0','0.16.2','0.16.1','0.16.0','0.15.0','0.14.0','0.13.0','0.12.1','0.12.0','0.11.0','0.10.0','0.9.1','0.9.0']);
+    expect(releaseNote('0.14.0')).toEqual({
       version: '0.14.0',
       items: [
         '寫作區的目錄新增「大綱」：可依卷、章、幕俯瞰全書，每一章標題後面帶一兩行摘要。',
         '摘要可在大綱裡直接改；還沒寫時會先顯示該章開頭幾行。點章名就能進那一章接著寫。',
       ],
     });
-    expect(RELEASE_NOTES[1]).toEqual({
+    expect(releaseNote('0.13.0')).toEqual({
       version: '0.13.0',
       items: [
         '寫作時打出資料集卡片的名稱開頭，旁邊會出現提示，點一下就補上完整名稱；不想要時按一次復原就回到原樣。',
         '游標停在完整的卡片名稱上時，可以點「看這張卡」，直接打開那張資料卡。',
       ],
     });
-    expect(RELEASE_NOTES[2]).toEqual({
+    expect(releaseNote('0.12.1')).toEqual({
       version: '0.12.1',
       items: [
         '打開很長的章時，打字、選字和捲動比較不會卡住。現有功能都還在。',
         '停筆後的自動暫存改到背景進行，比較不會打斷你接著打字。',
       ],
     });
-    expect(RELEASE_NOTES[3]).toEqual({
+    expect(releaseNote('0.12.0')).toEqual({
       version: '0.12.0',
       items: [
         '可以用日日寫的「傳送到九方編輯器M」，把文章一鍵放到「來自日日寫」這本專案，每篇成為一章；你改過書名之後，下次仍會傳到同一本。',
         '同一篇再傳一次時，沒改過的會略過，有改過的會另存新章，不會覆蓋你已經改過的字。',
       ],
     });
-    expect(RELEASE_NOTES[4]).toEqual({
+    expect(releaseNote('0.11.0')).toEqual({
       version: '0.11.0',
       items: [
         '寫作頁頁首新增「記靈感」：按一下就能把靈感存成卡片，先放在資料集的「靈感」分類，之後再改到角色或世界觀等分類。',
         '資料集最上面會出現「靈感」分類，可把卡片改到其他分類。',
       ],
     });
-    expect(RELEASE_NOTES[5]).toEqual({
+    expect(releaseNote('0.10.0')).toEqual({
       version: '0.10.0',
       items: [
         '寫作頁新增全形標點列：可插入全形空白、破折號、刪節號和引號等出版常用標點，方便在 iPhone 無法使用第三方輸入法時使用。',
       ],
     });
-    expect(RELEASE_NOTES[6]).toEqual({
+    expect(releaseNote('0.9.1')).toEqual({
       version: '0.9.1',
       items: [
         '再開同一本稿子時，會先告訴你這個裝置上已經有了，讓你選要打開原本那份，還是用剛選的檔取代，不會再默默多出一份',
         '首頁不再把書名相同的稿子收成一筆，每一份都列出來並標示差別，刪除時也會講清楚刪的是哪一份',
       ],
     });
-    expect(RELEASE_NOTES[7]).toEqual({
+    expect(releaseNote('0.9.0')).toEqual({
       version: '0.9.0',
       items: [
         '版本清單新增「比較」：可逐字對照任一份舊版與現在這一章的差異，並自動統計增減字數與改動段數',

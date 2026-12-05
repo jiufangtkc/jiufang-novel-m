@@ -15,13 +15,13 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SaveHeaderStatus } from '../components/SaveHeaderStatus';
 import { runReminderSave } from '../components/StaleSaveReminder';
-import { APP_VERSION } from '../copy/aboutCopy';
 import {
   AUTOSAVE_FAILED_TOAST,
   AUTOSAVE_RESUMED_TOAST,
   SAVE_PERMISSION_DENIED,
 } from '../copy/userFacing';
-import { RELEASE_NOTES, findReleaseNote } from '../data/whatsNew';
+import { findReleaseNote } from '../data/whatsNew';
+import { expectReleaseNoteOrder, expectVersionsConsistent } from '../testing/versionGuard';
 import { createMemoryTargetStore, type DiskFile } from '../db/fileTarget';
 import { currentSchemaVersion } from '../db/migrations';
 import {
@@ -937,19 +937,9 @@ describe('WO-130 甲段：自動存檔管線、單飛鎖、權限與寫回安全
 });
 
 describe('WO-137／WO-138／WO-139／WO-140／WO-141／WO-143／WO-142／WO-144／WO-145／WO-147／WO-146／WO-148：0.14.0 版號與改版說明驗證', () => {
-  it('package.json、package-lock.json、APP_VERSION 皆為 0.14.0，whatsNew 頂端為 0.14.0 且保留 0.13.0～0.3.0', () => {
-    const pkg = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as {
-      version: string;
-    };
-    const lock = JSON.parse(readFileSync(new URL('../../package-lock.json', import.meta.url), 'utf8')) as {
-      version: string;
-      packages: { '': { version: string } };
-    };
+  it('版號五處一致（package.json、package-lock.json、APP_VERSION、最新改版說明），且保留 0.13.0～0.3.0', () => {
     const whatsNewSrc = readFileSync(new URL('../data/whatsNew.ts', import.meta.url), 'utf8');
-    expect(pkg.version).toBe('0.20.0');
-    expect(lock.version).toBe('0.20.0');
-    expect(lock.packages[''].version).toBe('0.20.0');
-    expect(APP_VERSION).toBe('0.20.0');
+    expectVersionsConsistent();
     expect(whatsNewSrc).toContain('WO-156（暫定，待九方審）');
     expect(whatsNewSrc).toContain('WO-155（暫定，待九方審）');
     expect(whatsNewSrc).toContain('WO-154（暫定，待九方審）');
@@ -971,23 +961,8 @@ describe('WO-137／WO-138／WO-139／WO-140／WO-141／WO-143／WO-142／WO-144�
     expect(whatsNewSrc).toContain('WO-138（暫定，待九方審）');
     expect(whatsNewSrc).toContain('WO-137（暫定，待九方審）');
 
-    // WO-156：最新一版是 0.20.0，其餘舊條目順序不變、整體往後移一筆。
-    expect(RELEASE_NOTES[0]?.version).toBe('0.20.0');
-    expect(RELEASE_NOTES[1]?.version).toBe('0.19.0');
-    expect(RELEASE_NOTES[2]?.version).toBe('0.18.0');
-    expect(RELEASE_NOTES[3]?.version).toBe('0.17.0');
-    expect(RELEASE_NOTES[4]?.version).toBe('0.16.2');
-    expect(RELEASE_NOTES[5]?.version).toBe('0.16.1');
-    expect(RELEASE_NOTES[6]?.version).toBe('0.16.0');
-    expect(RELEASE_NOTES[7]?.version).toBe('0.15.0');
-    expect(RELEASE_NOTES[8]?.version).toBe('0.14.0');
-    expect(RELEASE_NOTES[9]?.version).toBe('0.13.0');
-    expect(RELEASE_NOTES[10]?.version).toBe('0.12.1');
-    expect(RELEASE_NOTES[11]?.version).toBe('0.12.0');
-    expect(RELEASE_NOTES[12]?.version).toBe('0.11.0');
-    expect(RELEASE_NOTES[13]?.version).toBe('0.10.0');
-    expect(RELEASE_NOTES[14]?.version).toBe('0.9.1');
-    expect(RELEASE_NOTES[15]?.version).toBe('0.9.0');
+    // 舊條目的相對順序不變（新版一律加在最前面）。
+    expectReleaseNoteOrder(['0.19.0', '0.18.0', '0.17.0', '0.16.2', '0.16.1', '0.16.0', '0.15.0', '0.14.0', '0.13.0', '0.12.1', '0.12.0', '0.11.0', '0.10.0', '0.9.1', '0.9.0']);
     expect(findReleaseNote('0.9.0')?.items).toEqual([
       '版本清單新增「比較」：可逐字對照任一份舊版與現在這一章的差異，並自動統計增減字數與改動段數',
       '連續未改動的段落會先收起來，只留前後各一段方便對照，點一下即可展開原文',

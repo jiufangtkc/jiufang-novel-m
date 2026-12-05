@@ -1,0 +1,58 @@
+{
+  "說明": "WO-157 凍結的既有違規名單：每個檔案、每種寫法的「次數上限」。只能減少、不能增加；不在名單內的檔案一律 0 次；清到 0 的檔案請從名單移除。",
+  "檔案": {
+    "qa/wo118-keyboard-restore/run.mjs": {
+      "dispatchEvent(": 2,
+      ".evaluate(": 3
+    },
+    "qa/wo119-focus-escape/run.mjs": {
+      "dispatchEvent(": 6,
+      ".evaluate(": 5
+    },
+    "qa/wo120-import-home/run.mjs": {
+      ".evaluate(": 1
+    },
+    "qa/wo122-formatting/run.mjs": {
+      ".evaluate(": 11
+    },
+    "qa/wo128-timeline/run.mjs": {
+      ".evaluate(": 18
+    },
+    "qa/wo142-symbol-bar/run.mjs": {
+      ".evaluate(": 5
+    },
+    "qa/wo92-color-picker-done-viewport/run.mjs": {
+      ".evaluate(": 2
+    },
+    "qa/來回記住位置/run.mjs": {
+      ".evaluate(": 7
+    },
+    "qa/入口檢查/run.mjs": {
+      ".evaluate(": 7
+    },
+    "qa/全書搜尋/run.mjs": {
+      ".evaluate(": 4
+    },
+    "qa/半形提醒/run.mjs": {
+      ".evaluate(": 3
+    },
+    "qa/存檔再開/run.mjs": {
+      ".evaluate(": 1
+    },
+    "qa/欄寬與三欄/run.mjs": {
+      ".evaluate(": 1
+    },
+    "qa/看卡片編輯/run.mjs": {
+      ".evaluate(": 1
+    },
+    "src/components/trashSheet.wo138.browser.test.ts": {
+      ".evaluate(": 8
+    },
+    "src/dictionary/dictionary.wo104-r3.browser.test.ts": {
+      ".evaluate(": 5
+    },
+    "src/domain/datasetWiki.wo154.browser.test.ts": {
+      ".evaluate(": 4
+    }
+  }
+}

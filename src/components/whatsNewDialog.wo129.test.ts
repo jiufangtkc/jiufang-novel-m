@@ -27,6 +27,7 @@ import { isWelcomeTourActive } from '../screens/WhatsNewHost';
 import { Workspace } from '../screens/Workspace';
 import { SampleProvider } from '../state/sampleStore';
 import { demoFixtureState } from '../state/testing/sampleFixture';
+import { expectReleaseNoteOrder, expectVersionsConsistent, releaseNote } from '../testing/versionGuard';
 import { WhatsNewDialog, whatsNewDialogTabTarget } from './WhatsNewDialog';
 
 const MODES: LayoutMode[] = ['phone-portrait', 'phone-landscape', 'medium', 'wide'];
@@ -143,27 +144,13 @@ describe('WO-129 WhatsNewDialog 結構、ARIA 與歷版展開', () => {
     expect(html).not.toContain(`v${APP_VERSION}`);
 
     expect(html).toContain('<ul class="whats-new-list" data-testid="whats-new-list">');
-    // WO-156：最新一版是 0.20.0；0.19.0 起移到歷版（見下面歷版展開的檢查）。
-    expect(RELEASE_NOTES[0]?.version).toBe('0.20.0');
+    // 最新一版（改版說明第一筆）要與目前版號一致；舊版移到歷版（見下面歷版展開的檢查）。
+    expectVersionsConsistent();
     for (const item of RELEASE_NOTES[0]!.items) {
       expect(html).toContain(`<li>${item}</li>`);
     }
-    expect(RELEASE_NOTES[1]?.version).toBe('0.19.0');
-    expect(RELEASE_NOTES[2]?.version).toBe('0.18.0');
-    expect(RELEASE_NOTES[3]?.version).toBe('0.17.0');
-    expect(RELEASE_NOTES[4]?.version).toBe('0.16.2');
-    expect(RELEASE_NOTES[5]?.version).toBe('0.16.1');
-    expect(RELEASE_NOTES[6]?.version).toBe('0.16.0');
-    expect(RELEASE_NOTES[7]?.version).toBe('0.15.0');
-    expect(RELEASE_NOTES[8]?.version).toBe('0.14.0');
-    expect(RELEASE_NOTES[9]?.version).toBe('0.13.0');
-    expect(RELEASE_NOTES[10]?.version).toBe('0.12.1');
-    expect(RELEASE_NOTES[11]?.version).toBe('0.12.0');
-    expect(RELEASE_NOTES[12]?.version).toBe('0.11.0');
-    expect(RELEASE_NOTES[13]?.version).toBe('0.10.0');
-    expect(RELEASE_NOTES[14]?.version).toBe('0.9.1');
-    expect(RELEASE_NOTES[15]?.version).toBe('0.9.0');
-    expect(RELEASE_NOTES[15]?.items).toEqual([
+    expectReleaseNoteOrder(['0.19.0', '0.18.0', '0.17.0', '0.16.2', '0.16.1', '0.16.0', '0.15.0', '0.14.0', '0.13.0', '0.12.1', '0.12.0', '0.11.0', '0.10.0', '0.9.1', '0.9.0']);
+    expect(releaseNote('0.9.0').items).toEqual([
       '版本清單新增「比較」：可逐字對照任一份舊版與現在這一章的差異，並自動統計增減字數與改動段數',
       '連續未改動的段落會先收起來，只留前後各一段方便對照，點一下即可展開原文',
     ]);

@@ -9,12 +9,13 @@
   },
   "scripts": {
     "dev": "vite",
+    "typecheck": "tsc --noEmit",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run"
   },
   "dependencies": {
-    "@sqlite.org/sqlite-wasm": "^3.54.1-build1",
+    "@sqlite.org/sqlite-wasm": "3.54.1-build1",
     "docx": "^9.15.4",
     "fflate": "^0.8.3",
     "marked": "^18.2.0",
