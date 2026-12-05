@@ -1,8 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { RELEASE_NOTES } from '../data/whatsNew';
+import { expectReleaseNoteOrder, expectVersionsConsistent, releaseNote } from '../testing/versionGuard';
 import { CURRENT_SCHEMA_VERSION } from '../db/migrations';
-import { APP_VERSION } from './aboutCopy';
 import {
   DATASET_EXPORT_BUTTON,
   DATASET_EXPORT_HINT,
@@ -31,7 +30,7 @@ function everyNewText(): string[] {
     ...Object.values(DATASET_XLSX_COLUMNS),
     DATASET_XLSX_FALLBACK_SHEET,
     DATASET_XLSX_TOO_LONG,
-    RELEASE_NOTES[1]!.items.join(''),
+    releaseNote('0.19.0').items.join(''),
   ];
 }
 
@@ -70,16 +69,8 @@ describe('WO-155 資料集 Excel 用字（逐字鎖死）', () => {
 });
 
 describe('WO-155 版號與改版說明', () => {
-  it('版號 0.20.0（WO-156；package.json、package-lock.json 最上層與 packages[""]、APP_VERSION），schema 仍 14', () => {
-    const pkg = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as { version: string };
-    const lock = JSON.parse(readFileSync(new URL('../../package-lock.json', import.meta.url), 'utf8')) as {
-      version: string;
-      packages: { '': { version: string } };
-    };
-    expect(pkg.version).toBe('0.20.0');
-    expect(lock.version).toBe('0.20.0');
-    expect(lock.packages[''].version).toBe('0.20.0');
-    expect(APP_VERSION).toBe('0.20.0');
+  it('版號五處一致（package.json、package-lock.json 最上層與 packages[""]、APP_VERSION、最新改版說明），schema 仍 14', () => {
+    expectVersionsConsistent();
     expect(CURRENT_SCHEMA_VERSION).toBe(14);
   });
 
@@ -90,19 +81,19 @@ describe('WO-155 版號與改版說明', () => {
     expect(pkg.dependencies['fflate']).toBeDefined();
   });
 
-  it('改版說明第二筆是 0.19.0（WO-156 起），0.18.0 接在後面且逐字未動', () => {
-    expect(RELEASE_NOTES[1]).toEqual({
+  it('0.19.0 的改版說明逐字保留，0.18.0 接在後面且逐字未動', () => {
+    expect(releaseNote('0.19.0')).toEqual({
       version: '0.19.0',
       items: [
         '匯出資料集現在可以改選「Excel」：會得到一個試算表，一個分類一張工作表，每張卡一列，方便給人檢閱。原來的 Word 和網頁匯出還在，用法不變。',
       ],
     });
-    expect(RELEASE_NOTES[2]).toEqual({
+    expect(releaseNote('0.18.0')).toEqual({
       version: '0.18.0',
       items: [
         '匯出資料集現在可以改選「網頁（Wiki）」：會得到一個能離線打開的網頁，左邊是分類目錄，點卡片就能看完整內容，也有搜尋和時間線。原來的 Word 匯出還在，用法不變。',
       ],
     });
-    expect(RELEASE_NOTES[3]?.version).toBe('0.17.0');
+    expectReleaseNoteOrder(['0.19.0', '0.18.0', '0.17.0']);
   });
 });

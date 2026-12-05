@@ -1,6 +1,5 @@
-import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { RELEASE_NOTES } from '../data/whatsNew';
+import { expectReleaseNoteOrder, expectVersionsConsistent, releaseNote } from '../testing/versionGuard';
 import { CURRENT_SCHEMA_VERSION } from '../db/migrations';
 import { BOOK_SEARCH_TAB_SEARCH, BOOK_SEARCH_TAB_TREE } from './bookSearchCopy';
 import {
@@ -41,25 +40,17 @@ describe('WO-148 大綱用字（暫定，鎖死）', () => {
     expect(outlineWords(1234)).toBe('1,234 字');
   });
 
-  it('版號 0.14.0；存檔結構仍是第 14 版；改版說明放在最上面', () => {
-    const pkg = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as { version: string };
-    const lock = JSON.parse(readFileSync(new URL('../../package-lock.json', import.meta.url), 'utf8')) as {
-      version: string;
-      packages: { '': { version: string } };
-    };
-    // WO-156：版號已升 0.20.0，0.14.0 的改版說明移到第九筆，內容逐字不動。
-    expect(pkg.version).toBe('0.20.0');
-    expect(lock.version).toBe('0.20.0');
-    expect(lock.packages[''].version).toBe('0.20.0');
+  it('版號五處一致；存檔結構仍是第 14 版；0.14.0 的改版說明逐字不動', () => {
+    expectVersionsConsistent();
     expect(CURRENT_SCHEMA_VERSION).toBe(14);
-    expect(RELEASE_NOTES[8]).toEqual({
+    expect(releaseNote('0.14.0')).toEqual({
       version: '0.14.0',
       items: [
         '寫作區的目錄新增「大綱」：可依卷、章、幕俯瞰全書，每一章標題後面帶一兩行摘要。',
         '摘要可在大綱裡直接改；還沒寫時會先顯示該章開頭幾行。點章名就能進那一章接著寫。',
       ],
     });
-    expect(RELEASE_NOTES[9]?.version).toBe('0.13.0');
+    expectReleaseNoteOrder(['0.14.0', '0.13.0']);
   });
 
   it('既有分頁用字沒被動到', () => {

@@ -26,3 +26,19 @@
 ## 稿子與個人資料
 
 作者的小說正文、未發表稿、日記，以及姓名、電話、地址這類個人資料，都不要放進這個倉庫。倉庫裡的書只能是標成示範的假內容。
+
+## 升版與測試規則
+
+### 升版要改哪三處
+
+升版號只改這三個檔，舊測試不必再動：
+
+1. `package.json` 的 `version`
+2. `package-lock.json` 最上面的 `version`，以及 `packages[""]` 裡的 `version`（兩處要一樣）
+3. `src/data/whatsNew.ts`：在最前面加一筆新版的改版說明（版號要和上面相同）
+
+負責檢查的是 `src/testing/versionGuard.test.ts`：它會確認 `package.json`、`package-lock.json`、`APP_VERSION`、最新一筆改版說明的版號全部一致。新寫的測試不要再寫死「目前版號」或「改版說明排第幾筆」，要比對時用 `src/testing/versionGuard.ts` 的 `expectVersionsConsistent()`、`releaseNote('0.17.0')`（以版號查）、`expectReleaseNoteOrder([...])`。
+
+### 畫面測試不准強制點擊
+
+新寫的畫面測試（用 Playwright 的測試與 `qa/` 腳本）不准用 `force: true`、`dispatchEvent(`、`.evaluate(` 這類強制點擊或直接觸發的寫法，請用真實點擊（`locator.click()`）；被擋住點不到，就是要回報的問題。舊的違規先記在 `src/testing/noForceClick.allowlist.json`，另開單清；名單只能變短、不能變長，`src/testing/noForceClick.guard.test.ts` 會檢查。

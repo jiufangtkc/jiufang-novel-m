@@ -1,0 +1,52 @@
+# 每次有人開合併請求、或推到 main，就把型別檢查、測試、建置跑一遍。
+# 安裝一律照鎖定檔（npm ci）。測試含 Chromium 瀏覽器測試，所以會先裝瀏覽器。
+# qa/ 底下那批要先開預覽站的手動腳本不在這裡跑。
+# 這裡只讀取程式碼：不部署、不發佈、不寫回倉庫、不使用任何 secrets。
+name: 自動檢查
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+# 同一個分支有新的推送時，取消還在跑的舊檢查。
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    # 這個名稱之後會設成「必過檢查」，請不要隨便改。
+    name: 檢查（型別、測試、建置）
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: 取出程式碼
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: 安裝 Node
+        uses: actions/setup-node@v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: 安裝套件（照鎖定檔）
+        run: npm ci
+
+      - name: 型別檢查
+        run: npm run typecheck
+
+      - name: 安裝瀏覽器
+        run: npx playwright install --with-deps chromium
+
+      - name: 單元與瀏覽器測試
+        run: npx vitest run
+
+      - name: 建置
+        run: npm run build

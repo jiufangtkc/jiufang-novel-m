@@ -6,6 +6,7 @@ import { SymbolBar } from '../components/SymbolBar';
 import * as versionCopy from '../copy/manuscriptVersionCopy';
 import * as copy from '../copy/userFacing';
 import { ABOUT_VERSION_TITLE } from '../copy/aboutCopy';
+import { expectVersionsConsistent } from '../testing/versionGuard';
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
 /** 取出某個選擇器開頭的整段規則內容（到第一個 }）。 */
@@ -223,11 +224,7 @@ describe('WO-156 F：手機專注模式離開鈕在右下', () => {
 });
 
 describe('WO-156 版號', () => {
-  it('0.20.0：package.json、package-lock.json 最上層與 packages[""]', () => {
-    const pkg = JSON.parse(read('../../package.json')) as { version: string };
-    const lock = JSON.parse(read('../../package-lock.json')) as { version: string; packages: { '': { version: string } } };
-    expect(pkg.version).toBe('0.20.0');
-    expect(lock.version).toBe('0.20.0');
-    expect(lock.packages[''].version).toBe('0.20.0');
+  it('版號五處一致：package.json、package-lock.json 最上層與 packages[""]、APP_VERSION、最新改版說明', () => {
+    expectVersionsConsistent();
   });
 });
