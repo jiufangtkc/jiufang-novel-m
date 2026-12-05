@@ -11,7 +11,8 @@ import { SettingsScreen } from './SettingsScreen';
 import { StatsScreen } from './StatsScreen';
 import { Workspace } from './Workspace';
 import { WriteScreen } from './WriteScreen';
-import { treeAddedToast } from '../copy/userFacing';
+import { REMOVE_FROM_DEVICE_FAILED, REMOVE_FROM_DEVICE_LEFTOVERS, treeAddedToast } from '../copy/userFacing';
+import { survivesPathChange } from './toastOnNavigate';
 import { demoFixtureState } from '../state/testing/sampleFixture';
 
 describe('WO-93 其餘小事包', () => {
@@ -27,6 +28,16 @@ describe('WO-93 其餘小事包', () => {
     expect(src).toMatch(/if \(state\.toast != null\)/);
     expect(src).not.toMatch(/\}, \[pathname, actions\]\)/);
     expect(src).toMatch(/\}, \[pathname\]\)/);
+  });
+
+  it('WO-158：只有「零碎暫存沒清乾淨」這句切頁後保留，其餘提示照舊清掉', () => {
+    expect(survivesPathChange(REMOVE_FROM_DEVICE_LEFTOVERS)).toBe(true);
+    expect(survivesPathChange(REMOVE_FROM_DEVICE_FAILED)).toBe(false);
+    expect(survivesPathChange('已開新稿子')).toBe(false);
+    // Workspace 的切頁清除要經過這個判斷，且仍只在路徑變了且有提示時才動作（WO-93）。
+    const src = workspaceSrc();
+    expect(src).toContain('survivesPathChange(state.toast)');
+    expect(src).toMatch(/if \(state\.toast != null\)/);
   });
 
   it('1b. 重複 toast\(null\) 不產生新 state，避免換分頁後畫面卡在寫作頁', () => {

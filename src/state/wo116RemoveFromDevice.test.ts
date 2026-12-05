@@ -18,7 +18,9 @@ import { getBook, loadStoredBooks, listBooks, putBook, removeBook, writeBookByte
 import type { FileProjectInfo } from '../db/projectFile';
 import { isBookRemoved, resetRemovedBooksForTest } from '../db/removedBooks';
 import { createSchedule, withClock } from '../domain/dailyGoal';
+import type { ChapterNode } from '../data/demo';
 import { loadProjects, OUTLINE_STORAGE_KEY, saveProjects } from '../domain/outline';
+import { WRITING_CARDS_STORAGE_PREFIX } from '../domain/writingCards';
 import { loadLiveDraft, writeLiveDraft } from '../editor/liveDraft';
 import { LayoutProvider } from '../layout';
 import { HomeScreen } from '../screens/HomeScreen';
@@ -26,7 +28,10 @@ import { RemoveFromDeviceDialog } from '../screens/RemoveFromDeviceDialog';
 import { DEVICE_SAVE_RECORD_KEY, forgetProjectsInDeviceRecord, rememberExportedFile, saveHomeDailyGoal, saveTourFileGoal } from './deviceSaveRecord';
 import { IMPORT_EVENTS_KEY, readImportEvents, withImportEvent } from './importEvents';
 import { getCardDraft, navMemoryKey, resetNavMemoryCache, saveCardDraft } from './navMemory';
-import { removeProjectFromDevice } from './removeFromDevice';
+import { removeProjectAndAnnounce, removeProjectFromDevice, type RemoveFromDeviceResult } from './removeFromDevice';
+import { loadPendingDrafts, rememberPendingDraft } from '../editor/pendingDrafts';
+import { overviewPrefsKey } from '../screens/overviewPrefs';
+import { REMOVE_FROM_DEVICE_FAILED, REMOVE_FROM_DEVICE_LEFTOVERS } from '../copy/userFacing';
 import {
   addProjectAction,
   createState,
@@ -166,7 +171,7 @@ function recordText(): string {
   return store.getItem(DEVICE_SAVE_RECORD_KEY) ?? '';
 }
 
-function removeFromRig(id: string, dbKey?: string): Promise<boolean> {
+function removeFromRig(id: string, dbKey?: string): Promise<RemoveFromDeviceResult> {
   return removeProjectFromDevice({ project: { id, dbKey }, store, removeCopy: (key) => rig.space.remove(key) });
 }
 
@@ -239,7 +244,7 @@ describe('WO-116：按「刪掉」後各層儲存都沒有該稿', () => {
     seedDrafts();
     writeLiveDraft(store, { projectId: A, chapterId: 'c', text: 'A 的即時草稿', at: 1 });
     expect(recordText()).toContain('tourGoalById');
-    expect(await removeFromRig(A)).toBe(true);
+    expect(await removeFromRig(A)).toBe('complete');
 
     expect(loadProjects(store)?.map((project) => project.id)).toEqual([B]);
     expect(loadLiveDraft(store)).toBeNull();
@@ -260,14 +265,14 @@ describe('WO-116：按「刪掉」後各層儲存都沒有該稿', () => {
   it('只有 B 的即時草稿時，刪 A 不會清掉 B 的草稿', async () => {
     seedDrafts();
     writeLiveDraft(store, { projectId: B, chapterId: 'c', text: 'B 的即時草稿', at: 1 });
-    expect(await removeFromRig(A)).toBe(true);
+    expect(await removeFromRig(A)).toBe('complete');
     expect(loadLiveDraft(store)?.projectId).toBe(B);
     expect(loadLiveDraft(store)?.text).toBe('B 的即時草稿');
   });
 
   it('重開 createState：刪掉的稿子不再出現在 projects 與最近清單（刪 A 不影響同名 B）', async () => {
     seedDrafts();
-    expect(await removeFromRig(A)).toBe(true);
+    expect(await removeFromRig(A)).toBe('complete');
     resetRemovedBooksForTest(); // 模擬重新整理：記憶體裡的名單消失，只剩真正的儲存內容。
     resetNavMemoryCache();
     const reopened = createState(NOON);
@@ -280,8 +285,8 @@ describe('WO-116：按「刪掉」後各層儲存都沒有該稿', () => {
 
   it('刪最後一份：outline 寫入空陣列，重開後是空清單', async () => {
     seedDrafts();
-    expect(await removeFromRig(A)).toBe(true);
-    expect(await removeFromRig(B)).toBe(true);
+    expect(await removeFromRig(A)).toBe('complete');
+    expect(await removeFromRig(B)).toBe('complete');
     expect(store.getItem(OUTLINE_STORAGE_KEY)).toBe('[]');
     resetRemovedBooksForTest();
     const reopened = createState(NOON);
@@ -305,7 +310,7 @@ describe('WO-116：按「刪掉」後各層儲存都沒有該稿', () => {
     record = withImportEvent(record, A, 'ev-a', { dayKey: '2026-11-18', atMs: 1 });
     record = withImportEvent(record, B, 'ev-b', { dayKey: '2026-11-18', atMs: 2 });
     store.setItem(IMPORT_EVENTS_KEY, JSON.stringify(record));
-    expect(await removeFromRig(A)).toBe(true);
+    expect(await removeFromRig(A)).toBe('complete');
     const after = readImportEvents(store);
     expect(Object.keys(after.byProject)).toEqual([B]);
     expect(Object.keys(after.events)).toEqual(['ev-b']);
@@ -328,7 +333,7 @@ describe('WO-116：App 空間副本（OPFS 與 IndexedDB 備援）', () => {
     await putBook(await fakeBook(FILE_A, '同名書'));
     await putBook(await fakeBook(FILE_B, '同名書'));
     expect((await rig.opfs.list()).sort()).toEqual([`${FILE_A}.db`, `${FILE_A}.json`, `${FILE_B}.db`, `${FILE_B}.json`]);
-    expect(await removeFromRig(FILE_A)).toBe(true);
+    expect(await removeFromRig(FILE_A)).toBe('complete');
     expect((await rig.opfs.list()).sort()).toEqual([`${FILE_B}.db`, `${FILE_B}.json`]);
     expect((await rig.idb.list()).sort()).toEqual([`${FILE_B}.db`, `${FILE_B}.json`]);
     // 只對目標鍵的兩個名稱下過刪除，沒有碰任何其他名稱。
@@ -343,7 +348,7 @@ describe('WO-116：App 空間副本（OPFS 與 IndexedDB 備援）', () => {
       const only = side === 'opfs' ? createDirectoryAppSpace(rig.opfs) : createDirectoryAppSpace(rig.idb);
       await only.put(book);
       expect((await listBooks()).map((item) => item.key)).toEqual([FILE_A]);
-      expect(await removeFromRig(FILE_A)).toBe(true);
+      expect(await removeFromRig(FILE_A)).toBe('complete');
       expect(await listBooks()).toEqual([]);
       expect(await rig.opfs.list()).toEqual([]);
       expect(await rig.idb.list()).toEqual([]);
@@ -353,7 +358,7 @@ describe('WO-116：App 空間副本（OPFS 與 IndexedDB 備援）', () => {
   it('升格後稿子代號與副本鍵不同時，兩個代號都清掉', async () => {
     await putBook(await fakeBook('key-9', '升格稿'));
     seedDrafts();
-    expect(await removeFromRig(A, 'key-9')).toBe(true);
+    expect(await removeFromRig(A, 'key-9')).toBe('complete');
     expect(await listBooks()).toEqual([]);
     expect(loadProjects(store)?.map((project) => project.id)).toEqual([B]);
   });
@@ -361,7 +366,7 @@ describe('WO-116：App 空間副本（OPFS 與 IndexedDB 備援）', () => {
   it('啟動讀取（loadStoredBooks）不會再讀回已刪稿；殘留的舊資料也被濾掉', async () => {
     await putBook(await fakeBook(FILE_A, '同名書'));
     await putBook(await fakeBook(FILE_B, '同名書'));
-    expect(await removeFromRig(FILE_A)).toBe(true);
+    expect(await removeFromRig(FILE_A)).toBe('complete');
     // 模擬刪除前就已開始的寫入把副本又落地：直接塞回空間。
     await rig.space.put(await fakeBook(FILE_A, '同名書'));
     const books = await loadStoredBooks(NOON);
@@ -370,7 +375,7 @@ describe('WO-116：App 空間副本（OPFS 與 IndexedDB 備援）', () => {
 
   it('quiet 與非 quiet 的 attach-file 都不能把已刪稿加回', async () => {
     const base = createState(NOON);
-    expect(await removeFromRig(FILE_A)).toBe(true);
+    expect(await removeFromRig(FILE_A)).toBe('complete');
     const schedule = withClock(createSchedule({ dayEndHour: 0, defaultGoal: 1000 }), NOON);
     for (const quiet of [true, false]) {
       const next = reduce(base, {
@@ -423,7 +428,7 @@ describe('WO-116：App 空間副本（OPFS 與 IndexedDB 備援）', () => {
 
   it('離頁寫回的裝置紀錄用的是刪除前的舊狀態，也不會把已刪稿的資料寫回', async () => {
     const stale = seedDrafts();
-    expect(await removeFromRig(A)).toBe(true);
+    expect(await removeFromRig(A)).toBe('complete');
     persistDeviceSaveRecord(store, stale);
     const record = JSON.parse(recordText()) as Record<string, Record<string, unknown>>;
     for (const field of ['saveMeta', 'logsById', 'goalById', 'startedById']) {
@@ -444,7 +449,7 @@ describe('WO-116：失敗不假報完成，且不碰使用者檔案', () => {
         throw new Error('刪不掉');
       },
     });
-    expect(done).toBe(false);
+    expect(done).toBe('body-failed');
     expect(store.data).toEqual(before);
     expect(isBookRemoved(A)).toBe(false);
   });
@@ -454,4 +459,168 @@ describe('WO-116：失敗不假報完成，且不碰使用者檔案', () => {
     await removeFromRig(FILE_A);
     expect(rig.removeCalls.every((name) => name === `${FILE_A}.db` || name === `${FILE_A}.json`)).toBe(true);
   });
+});
+
+const PENDING_KEY = 'jiufang-novel-m.pending-drafts.v1';
+
+describe('WO-158：離章備份與總覽偏好一起清，只清被刪的那一本', () => {
+  function seedBackups() {
+    const state = seedDrafts();
+    rememberPendingDraft(store, { projectId: A, chapterId: 'c-a', text: '【範例】A 離章備份' });
+    rememberPendingDraft(store, { projectId: B, chapterId: 'c-b', text: '【範例】B 離章備份' });
+    store.setItem(overviewPrefsKey(A), '{"v":1,"view":"chapters","collapsed":[],"anchor":null}');
+    store.setItem(overviewPrefsKey(B), '{"v":1,"view":"chapters","collapsed":["v1"],"anchor":null}');
+    return state;
+  }
+
+  it('刪 A：A 的離章備份與總覽偏好不見；B 的備份、偏好、清單項目原封不動', async () => {
+    seedBackups();
+    const bText = store.getItem(overviewPrefsKey(B));
+    expect(await removeFromRig(A)).toBe('complete');
+    expect(loadPendingDrafts(store).map((item) => [item.projectId, item.text])).toEqual([[B, '【範例】B 離章備份']]);
+    expect(store.getItem(overviewPrefsKey(A))).toBeNull();
+    expect(store.getItem(overviewPrefsKey(B))).toBe(bText);
+    expect(loadProjects(store)?.map((project) => project.id)).toEqual([B]);
+    expect(store.getItem(PENDING_KEY)).not.toContain('A 離章備份');
+  });
+
+  it('刪 A：B 的章節正文原封不動（清單裡的章節內容與 App 空間副本都查得到）', async () => {
+    const state = seedBackups();
+    const bChapter = { id: 'c-b', type: 'file', title: '第一章', content: '【範例】B 章節正文' } as ChapterNode;
+    saveProjects(
+      store,
+      state.projects.map((project) => (project.id === B ? { ...project, nodes: [bChapter] } : project)),
+    );
+    await putBook(await fakeBook(FILE_B, '乙稿'));
+    await putBook(await fakeBook(FILE_A, '甲稿'));
+    const bBytesBefore = [...(await getBook(FILE_B))!.bytes];
+
+    expect(await removeFromRig(A)).toBe('complete');
+
+    const kept = loadProjects(store)?.find((project) => project.id === B);
+    expect(kept?.nodes.map((node) => node.content)).toEqual(['【範例】B 章節正文']);
+    const copy = await getBook(FILE_B);
+    expect(copy).not.toBeNull();
+    expect([...copy!.bytes]).toEqual(bBytesBefore);
+    expect(copy!.title).toBe('乙稿');
+  });
+
+  it('稿子升格後有兩個代號（id 與 dbKey）：兩邊的離章備份與偏好都清掉', async () => {
+    seedBackups();
+    rememberPendingDraft(store, { projectId: 'key-9', chapterId: 'c-a', text: '【範例】A 用檔案代號留下的備份' });
+    store.setItem(overviewPrefsKey('key-9'), '{"v":1,"view":"full","collapsed":[],"anchor":null}');
+    expect(await removeFromRig(A, 'key-9')).toBe('complete');
+    expect(loadPendingDrafts(store).map((item) => item.projectId)).toEqual([B]);
+    expect(store.getItem(overviewPrefsKey('key-9'))).toBeNull();
+    expect(store.getItem(overviewPrefsKey(A))).toBeNull();
+  });
+});
+
+describe('WO-158：刪稿結果分三種，提示與清單照實', () => {
+  /** 指定哪些鍵「寫不進去／刪不掉」的本機儲存替身。 */
+  function flakyStore(isBroken: (key: string) => boolean) {
+    return {
+      getItem: (key: string) => store.getItem(key),
+      setItem: (key: string, value: string) => {
+        if (isBroken(key)) throw new Error('寫不進去');
+        store.setItem(key, value);
+      },
+      removeItem: (key: string) => {
+        if (isBroken(key)) throw new Error('刪不掉');
+        store.removeItem(key);
+      },
+    };
+  }
+
+  interface RunOptions {
+    store?: ReturnType<typeof flakyStore>;
+    removeCopy?: (key: string) => Promise<void>;
+    removeTarget?: (key: string) => Promise<void>;
+    removeArchive?: (key: string) => Promise<void>;
+  }
+
+  /** 走與畫面相同的流程（removeProjectAndAnnounce），回傳結果、清單與提示。 */
+  async function run(options: RunOptions) {
+    // 範例稿是用「開新稿」建出來的，狀態裡殘留「已開新稿子」提示；先清掉，才看得出刪稿流程有沒有跳提示。
+    let state: SampleState = { ...seedDrafts(), toast: null };
+    rememberPendingDraft(store, { projectId: A, chapterId: 'c-a', text: '【範例】A 離章備份' });
+    store.setItem(overviewPrefsKey(A), '{"v":1,"view":"full","collapsed":[],"anchor":null}');
+    const dispatch = (action: Parameters<typeof reduce>[1]) => {
+      state = reduce(state, action);
+    };
+    const project = state.projects.find((item) => item.id === A)!;
+    const ok = await removeProjectAndAnnounce({
+      project,
+      store: options.store ?? store,
+      dispatch,
+      removeCopy: options.removeCopy ?? ((key) => rig.space.remove(key)),
+      removeTarget: options.removeTarget ?? (async () => undefined),
+      removeArchive: options.removeArchive ?? (async () => undefined),
+    });
+    return { ok, toast: state.toast, ids: state.projects.map((item) => item.id) };
+  }
+
+  it('全部清得掉：稿子從清單拿掉、沒有任何提示', async () => {
+    const { ok, toast, ids } = await run({});
+    expect(ok).toBe(true);
+    expect(ids).toEqual([B]);
+    expect(toast).toBeNull();
+  });
+
+  it('主體沒刪成（App 空間副本刪不掉）：原句、稿子留在清單、「已刪除」登記取消', async () => {
+    const { ok, toast, ids } = await run({
+      removeCopy: async () => {
+        throw new Error('刪不掉');
+      },
+    });
+    expect(ok).toBe(false);
+    expect(ids).toContain(A);
+    expect(toast).toBe(REMOVE_FROM_DEVICE_FAILED);
+    expect(toast).toBe('沒能刪掉這個裝置上的稿子，稿子還在，請再試一次。');
+    expect(isBookRemoved(A)).toBe(false);
+  });
+
+  it('主體沒刪成（本機稿子清單拿不掉）：原句、稿子留在清單', async () => {
+    const { ok, toast, ids } = await run({ store: flakyStore((key) => key === OUTLINE_STORAGE_KEY) });
+    expect(ok).toBe(false);
+    expect(ids).toContain(A);
+    expect(toast).toBe(REMOVE_FROM_DEVICE_FAILED);
+    expect(isBookRemoved(A)).toBe(false);
+  });
+
+  const leftoverCases: [string, RunOptions][] = [
+    ['位置記憶', { store: flakyStore((key) => key === navMemoryKey(A)) }],
+    ['目錄位置', { store: flakyStore((key) => key === `jiufang-novel-m.tree-place.v1:${A}`) }],
+    ['總覽偏好', { store: flakyStore((key) => key === overviewPrefsKey(A)) }],
+    ['卡片閱讀位置', { store: flakyStore((key) => key === `${WRITING_CARDS_STORAGE_PREFIX}${A}`) }],
+    ['離章備份', { store: flakyStore((key) => key === PENDING_KEY) }],
+    ['裝置紀錄', { store: flakyStore((key) => key === DEVICE_SAVE_RECORD_KEY) }],
+    [
+      '殘留檔案把手',
+      {
+        removeTarget: async () => {
+          throw new Error('把手清不掉');
+        },
+      },
+    ],
+    [
+      '舊封存',
+      {
+        removeArchive: async () => {
+          throw new Error('封存清不掉');
+        },
+      },
+    ],
+  ];
+
+  for (const [name, options] of leftoverCases) {
+    it(`主體已刪、只有${name}沒清完：新句、稿子照樣從清單拿掉`, async () => {
+      const { ok, toast, ids } = await run(options);
+      expect(ok).toBe(true);
+      expect(ids).toEqual([B]);
+      expect(toast).toBe(REMOVE_FROM_DEVICE_LEFTOVERS);
+      expect(toast).toBe('稿子已刪掉，但這個裝置上還有一小部分暫存沒清乾淨。');
+      expect(isBookRemoved(A)).toBe(true);
+    });
+  }
 });

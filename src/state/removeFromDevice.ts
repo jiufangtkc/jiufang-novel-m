@@ -7,6 +7,8 @@ import { bookArchive } from '../db/chapterArchive';
 import { removeOutlineEntries, type KeyValueStore } from '../domain/outline';
 import { clearStoredWritingCardsView } from '../domain/writingCards';
 import { LIVE_DRAFT_KEY, loadLiveDraft } from '../editor/liveDraft';
+import { removePendingDraftsOf } from '../editor/pendingDrafts';
+import { overviewPrefsKey } from '../screens/overviewPrefs';
 import { treePlaceKey } from '../screens/treeScroll';
 import { forgetProjectsInDeviceRecord } from './deviceSaveRecord';
 import {
@@ -17,6 +19,8 @@ import {
   withoutProject,
 } from './importEvents';
 import { forgetNavMemory } from './navMemory';
+import { REMOVE_FROM_DEVICE_FAILED, REMOVE_FROM_DEVICE_LEFTOVERS } from '../copy/userFacing';
+import type { Action } from './sampleStore';
 
 /**
  * WO-116：首頁最近清單按「刪掉」之後，把這份稿子從這個裝置拿掉。
@@ -73,25 +77,47 @@ export function removeLocalStorageDataOf(store: RemovableStore, ids: readonly st
       if (nextExports !== exports) store.setItem(EXPORT_EVENTS_KEY, JSON.stringify(nextExports));
     }
   });
-  // 每本書自己的位置記憶、卡片草稿、目錄位置、卡片閱讀位置。
+  // 離章備份（裡面是整章正文）：只拿掉這幾個代號的項目，其他稿的備份原樣保留。
+  attempt(() => removePendingDraftsOf(store, ids));
+  // 每本書自己的位置記憶、卡片草稿、目錄位置、卡片閱讀位置、總覽偏好。
   for (const id of ids) {
+    attempt(() => dropKey(store, overviewPrefsKey(id)));
     attempt(() => forgetNavMemory(id, store));
     attempt(() => dropKey(store, treePlaceKey(id)));
-    attempt(() =>
+    // clearStoredWritingCardsView 內部會吞掉刪除錯誤（編輯畫面等其他呼叫端要維持這樣）；
+    // 這裡把錯誤記下來，結束後算進「沒清完」，才不會誤報全清完。
+    attempt(() => {
+      let removeError: unknown = null;
       clearStoredWritingCardsView(id, {
         getItem: (key) => store.getItem(key),
         setItem: (key, value) => store.setItem(key, value),
-        removeItem: (key) => dropKey(store, key),
-      }),
-    );
+        removeItem: (key) => {
+          try {
+            dropKey(store, key);
+          } catch (error) {
+            removeError = error;
+            throw error;
+          }
+        },
+      });
+      if (removeError) throw removeError;
+    });
   }
   if (failures.length > 0) throw failures[0] instanceof Error ? failures[0] : new Error('無法清掉這個裝置上的暫存');
 }
 
 /**
- * 從這個裝置刪掉一份稿子。回傳 true 才代表真的刪完；失敗時回 false，已登記的「已刪除」會取消，稿子照舊可用。
+ * 刪稿的三種結果：
+ * - complete：全部清完。
+ * - leftovers：稿子主體已刪（App 空間副本與本機稿子清單都拿掉了），但其餘暫存有一項以上沒清完。
+ * - body-failed：主體沒刪成；已登記的「已刪除」會取消，稿子照舊可用。
+ */
+export type RemoveFromDeviceResult = 'complete' | 'leftovers' | 'body-failed';
+
+/**
+ * 從這個裝置刪掉一份稿子。
  * 順序：先登記（擋住進行中的讀取與寫回）→ 刪 App 空間副本（最容易失敗，失敗就整體中止、本機儲存原封不動）
- * → 清本機儲存。
+ * → 從本機稿子清單拿掉這一份（到這裡算主體已刪）→ 清其餘暫存，清不掉的只記下來，不中止。
  */
 export async function removeProjectFromDevice(input: {
   project: Pick<DemoProject, 'id' | 'dbKey'>;
@@ -102,25 +128,63 @@ export async function removeProjectFromDevice(input: {
   removeTarget?: (key: string) => Promise<void>;
   /** WO-150：測試可替換；預設只清 IndexedDB jiufang-novel-m-versions 裡這個代號的舊封存（不刪整個資料庫）。 */
   removeArchive?: (key: string) => Promise<void>;
-}): Promise<boolean> {
+}): Promise<RemoveFromDeviceResult> {
   const ids = deviceKeysOf(input.project);
   const removeCopy = input.removeCopy ?? removeBook;
   const removeArchive = input.removeArchive ?? ((key: string) => bookArchive.remove(key));
   const removeTarget =
-    input.removeTarget ?? ((key: string) => createBrowserTargetStore().remove?.(key) ?? Promise.resolve());
+    input.removeTarget ??
+    // 沒有 IndexedDB 的環境本來就沒有殘留檔案把手，不算清不掉。
+    ((key: string) =>
+      typeof indexedDB === 'undefined' ? Promise.resolve() : (createBrowserTargetStore().remove?.(key) ?? Promise.resolve()));
   for (const id of ids) markBookRemoved(id);
   try {
     for (const id of ids) await removeCopy(id);
-    if (input.store) removeLocalStorageDataOf(input.store, ids);
-    for (const id of ids) {
-      forgetOpenFile(id);
-      await Promise.resolve(removeTarget(id)).catch(() => undefined);
-      // WO-150：舊封存清不掉不影響刪稿本身（稿子本體已刪乾淨），下次不會再被用到。
-      await Promise.resolve(removeArchive(id)).catch(() => undefined);
-    }
-    return true;
+    if (input.store) removeOutlineEntries(input.store, ids);
   } catch {
     for (const id of ids) unmarkBookRemoved(id);
+    return 'body-failed';
+  }
+  // 主體已刪。以下任何一項沒清完，都只算「還有一小部分暫存」。
+  let leftovers = false;
+  if (input.store) {
+    try {
+      removeLocalStorageDataOf(input.store, ids);
+    } catch {
+      leftovers = true;
+    }
+  }
+  for (const id of ids) {
+    forgetOpenFile(id);
+    try {
+      await removeTarget(id);
+    } catch {
+      leftovers = true;
+    }
+    try {
+      await removeArchive(id);
+    } catch {
+      leftovers = true;
+    }
+  }
+  return leftovers ? 'leftovers' : 'complete';
+}
+
+/**
+ * 畫面用的刪稿動作：依結果決定清單與提示。
+ * - 主體沒刪成：稿子留在清單，跳原句，回 false。
+ * - 主體已刪：稿子從清單拿掉（跟全部清完一樣）；其餘暫存沒清完時再多跳一句照實說。回 true，WO-143 取代流程可接著往下走。
+ */
+export async function removeProjectAndAnnounce(
+  input: Parameters<typeof removeProjectFromDevice>[0] & { dispatch: (action: Action) => void },
+): Promise<boolean> {
+  const { dispatch, ...removal } = input;
+  const result = await removeProjectFromDevice(removal);
+  if (result === 'body-failed') {
+    dispatch({ type: 'toast', message: REMOVE_FROM_DEVICE_FAILED });
     return false;
   }
+  dispatch({ type: 'remove-project', id: input.project.id });
+  if (result === 'leftovers') dispatch({ type: 'toast', message: REMOVE_FROM_DEVICE_LEFTOVERS });
+  return true;
 }

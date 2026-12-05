@@ -773,3 +773,8 @@ export const SAVE_AS_LOCAL_STASH_FAIL = '檔案已另存，但這個裝置的暫
 export const SAVE_SHARE_LOCAL_STASH_FAIL = '已交給分享選單，但這個裝置的暫存沒更新';
 export const SAVE_DOWNLOAD_LOCAL_STASH_FAIL = '已開始下載，但這個裝置的暫存沒更新';
 export const SAVE_USE_SAVE_AS_TOAST = '這個瀏覽器無法直接存回原檔，請改用「另存專案」';
+
+// WO-158：從裝置刪稿的兩句結果提示。前一句是原句（從 sampleStore 搬來，內容不變），只在稿子主體沒刪成時用；
+// 後一句九方 2026-12-05 18:42 定案：主體已刪、其餘暫存沒清完時用。
+export const REMOVE_FROM_DEVICE_FAILED = '沒能刪掉這個裝置上的稿子，稿子還在，請再試一次。';
+export const REMOVE_FROM_DEVICE_LEFTOVERS = '稿子已刪掉，但這個裝置上還有一小部分暫存沒清乾淨。';
