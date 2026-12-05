@@ -281,13 +281,29 @@ html[data-focus-mode="true"][data-layout="phone-portrait"] .editor {
   padding-top: 52px;
 }
 
+/* WO-156：離開鈕在右下角、高 44px，下緣在底部狀態列（.focus-bottom-status）上方。
+   算法（從可見區域底部往上，另外都再扣安全區）：狀態列下緣 6px（--focus-status-gap）＋狀態列高度（12px 字，
+   預留 20px）＋與離開鈕的空隙 6px ＝ 離開鈕下緣在 32px；離開鈕上緣在 32＋44 ＝ 76px。
+   所以直拿 .editor 底部留白 84px（比 76px 多 8px），正文最後一行與標點列（含「看卡片」）不被蓋住。 */
+html[data-focus-mode="true"][data-layout="phone-portrait"] .editor {
+  padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px));
+}
+/* 橫拿：離開鈕貼右下 12px、44 寬；狀態列左右各留 64px，水平上不會碰到，維持離開鈕貼底 12px。
+   沒有標點列時底部留白 64px；有標點列時標點列左右各內縮 72px 已讓出右端，維持原本的 26px。 */
+html[data-focus-mode="true"][data-layout="phone-landscape"] .editor:not(.has-symbol-bar) {
+  padding-bottom: calc(64px + env(safe-area-inset-bottom, 0px));
+}
+
 html[data-focus-mode="true"][data-layout="phone-portrait"] .focus-exit-button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   position: fixed;
-  top: 12px;
-  right: 16px;
+  /* WO-156：右下拇指區。跟隨可見區域（鍵盤開著時貼在鍵盤上方），避開 iOS 底部橫條安全區。
+     下緣離可見底部 32px：狀態列下緣 6px＋狀態列高度（預留 20px）＋空隙 6px，鈕完全在狀態列上方。 */
+  top: calc(var(--vv-offset) + var(--vv-height) - 32px - env(safe-area-inset-bottom, 0px));
+  transform: translateY(-100%);
+  right: calc(16px + env(safe-area-inset-right, 0px));
   height: 44px;
   min-height: 44px;
   min-width: 44px;
@@ -443,8 +459,10 @@ html[data-focus-mode="true"][data-layout="phone-landscape"] .focus-exit-button {
   align-items: center;
   justify-content: center;
   position: fixed;
-  top: 12px;
-  right: 12px;
+  /* WO-156：右下拇指區。跟隨可見區域（鍵盤開著時貼在鍵盤上方），避開 iOS 底部橫條安全區。 */
+  top: calc(var(--vv-offset) + var(--vv-height) - 12px - env(safe-area-inset-bottom, 0px));
+  transform: translateY(-100%);
+  right: calc(12px + env(safe-area-inset-right, 0px));
   width: 44px;
   height: 44px;
   min-width: 44px;
@@ -488,6 +506,13 @@ html[data-focus-mode="true"][data-layout="phone-landscape"] .focus-exit-button.i
   opacity: 1;
   border-color: rgba(255, 255, 255, 0.4);
   color: var(--text);
+}
+
+/* WO-156 返工 3：橫拿有標點列時，展開後的離開鈕（約 110px 寬）比標點列右側預留的 72px 寬，
+   改成整顆移到標點列上方（下緣離可見底部 72px ＝ 留白 26px＋標點列約 40px＋空隙 6px），不蓋標點。
+   沒展開的 44px 圓鈕仍在預留的右側，位置不變。 */
+html[data-focus-mode="true"][data-layout="phone-landscape"] .editor.has-symbol-bar .focus-exit-button.is-expanded {
+  top: calc(var(--vv-offset) + var(--vv-height) - 72px - env(safe-area-inset-bottom, 0px));
 }
 
 /* ==========================================================================

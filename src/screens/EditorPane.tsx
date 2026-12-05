@@ -1871,6 +1871,8 @@ export function EditorPane({
             textareaRef={ref}
             onInsert={handleInsertSymbol}
             onCollapse={() => setSymbolBarEnabled(false)}
+            onViewCards={toggleCards}
+            onViewCardsPointerDown={handleButtonPointerDown}
             showTitles={pointer === 'mouse'}
           />
         ) : null}

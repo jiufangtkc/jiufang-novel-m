@@ -129,7 +129,7 @@ await input.press('End');
 await page.keyboard.type('甲');
 await page.getByRole('button', { name: '返回目錄' }).click();
 await page.getByRole('button', { name: '第一章　來信的更多操作' }).click();
-await page.getByRole('button', { name: '找回舊版' }).click();
+await page.getByRole('button', { name: '自動留的舊版' }).click();
 await page.getByTestId('version-sheet').getByRole('button', { name: '預覽' }).first().waitFor();
 shots.push(await shot(phoneDir, '11-找回版本.png'));
 await page.getByRole('button', { name: '預覽' }).last().click();

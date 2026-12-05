@@ -25,9 +25,12 @@ function stripComments(source: string): string {
 describe('WO-140 第 5 段：稿子版本暫定用字、選單與元件守衛驗證', () => {
   it('第 7.1 節 19 項與第 7.2 節補充暫定用字皆逐字對齊規劃', () => {
     // 7.1 白話工單明列之 19 項暫定用字
-    expect(versionCopy.VERSION_MENU_OPEN).toBe('版本');
-    expect(versionCopy.VERSION_SHEET_TITLE).toBe('版本');
-    expect(versionCopy.VERSION_EMPTY_HINT).toBe('這一章還沒有存過版本。');
+    // WO-156：「版本」改名「我自己留的版本」，空白提示補上自動留的舊版在哪裡。
+    expect(versionCopy.VERSION_MENU_OPEN).toBe('我自己留的版本');
+    expect(versionCopy.VERSION_SHEET_TITLE).toBe('我自己留的版本');
+    expect(versionCopy.VERSION_EMPTY_HINT).toBe(
+      '這一章還沒有自己留的版本。App 自動留的舊版，在目錄長按這一章就找得到。',
+    );
     expect(versionCopy.VERSION_SAVE_BUTTON).toBe('儲存新版本');
     expect(versionCopy.VERSION_NOTE_HINT).toBe('請寫一句備註（可留白）。');
     expect(versionCopy.VERSION_NOTE_PLACEHOLDER).toBe('例如「改稿前」');
@@ -64,7 +67,7 @@ describe('WO-140 第 5 段：稿子版本暫定用字、選單與元件守衛驗
     expect(versionCopy.versionWordsLabel(1234)).toBe('1,234 字');
     expect(versionCopy.versionUsageSummary(3)).toBe('這一章已存 3／20 份');
     expect(versionCopy.VERSION_CLOSE_LABEL).toBe('關閉');
-    expect(versionCopy.VERSION_CLOSE_ARIA).toBe('關閉版本清單');
+    expect(versionCopy.VERSION_CLOSE_ARIA).toBe('關閉我自己留的版本');
     expect(versionCopy.VERSION_BACK_LABEL).toBe('返回');
     expect(versionCopy.VERSION_CANCEL_LABEL).toBe('取消');
     expect(versionCopy.VERSION_PREVIEW_CONTENT_ARIA).toBe('舊版全文');

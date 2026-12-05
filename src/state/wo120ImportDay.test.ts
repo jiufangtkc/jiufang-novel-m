@@ -91,11 +91,11 @@ describe('WO-120 原始碼層面：入口搬到首頁、重用既有 action、�
   it('首頁重用 useImportTextFile，該 hook 呼叫既有 actions.importTextFile，成功開成新稿子', () => {
     const home = read('../screens/HomeScreen.tsx');
     expect(home).toContain('useImportTextFile()');
-    expect(home).toContain('IMPORT_TEXT_FILE_BUTTON');
-    // 三顆按鈕順序：開新稿子、開啟稿子、匯入文字檔
+    // WO-156：匯入收成小字連結「或從文字檔匯入」，排在兩顆主按鈕（開新稿子、開啟稿子）之後
+    expect(home).toContain('IMPORT_TEXT_FILE_LINK');
     const create = home.indexOf('開新稿子\n        </button>');
     const open = home.indexOf("openButtonLabel(openFile.busy, '開啟稿子')");
-    const imp = home.indexOf('{IMPORT_TEXT_FILE_BUTTON}');
+    const imp = home.indexOf('{IMPORT_TEXT_FILE_LINK}');
     expect(create).toBeGreaterThan(-1);
     expect(open).toBeGreaterThan(create);
     expect(imp).toBeGreaterThan(open);

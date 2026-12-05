@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { BookIcon, CloseIcon, FolderIcon, PlusIcon } from '../components/Icons';
 import {
   lastEditDisplay,
-  IMPORT_TEXT_FILE_BUTTON,
+  IMPORT_TEXT_FILE_LINK,
   IMPORT_TEXT_WORKING,
   NEW_BOOK_DEFAULT_TITLE,
   NEW_BOOK_NOVEL,
@@ -222,31 +222,17 @@ export function HomeScreen() {
           <FolderIcon size={18} />
           {openButtonLabel(openFile.busy, '開啟稿子')}
         </button>
-        {/* WO-120：匯入文字檔從檔案頁搬來，固定排在開啟稿子後面；窄版放不下時整顆換行，不切字。 */}
+        {/* WO-156：匯入文字檔收成次要的小字連結，放在兩顆主按鈕下方；流程仍是 useImportTextFile（預覽→匯入）。 */}
         <button
           type="button"
-          className="button secondary"
+          className="home-import-link"
           data-testid="import-text-file"
           ref={importText.buttonRef}
           aria-busy={importText.busy ? 'true' : undefined}
           aria-describedby={importText.error ? 'import-text-error' : undefined}
           onClick={importText.pick}
         >
-          <svg
-            width="18"
-            height="18"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.8"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-          >
-            <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
-            <path d="M3 3v5h5" />
-          </svg>
-          {IMPORT_TEXT_FILE_BUTTON}
+          {IMPORT_TEXT_FILE_LINK}
         </button>
         {importText.busy ? (
           <p className="home-import-status" role="status" data-testid="import-text-working">

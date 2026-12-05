@@ -2,7 +2,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { IMPORT_TEXT_FILE_BUTTON, IMPORT_TEXT_FILE_HINT } from '../copy/userFacing';
+import { IMPORT_TEXT_FILE_BUTTON, IMPORT_TEXT_FILE_HINT, IMPORT_TEXT_FILE_LINK } from '../copy/userFacing';
 import { writingDayKey } from '../domain/dailyGoal';
 import { OUTLINE_STORAGE_KEY, saveProjects, type KeyValueStore } from '../domain/outline';
 import { summarizeStats } from '../domain/stats';
@@ -305,7 +305,7 @@ describe('WO-99 匯入文字檔開成新稿子', () => {
     const footer = home.slice(home.indexOf('class="home-actions"'));
     const create = footer.indexOf('開新稿子');
     const open = footer.indexOf('開啟稿子');
-    const importAt = footer.indexOf(IMPORT_TEXT_FILE_BUTTON);
+    const importAt = footer.indexOf(IMPORT_TEXT_FILE_LINK);
     expect(create).toBeGreaterThan(-1);
     expect(open).toBeGreaterThan(create);
     expect(importAt).toBeGreaterThan(open);
@@ -353,8 +353,8 @@ describe('WO-99 匯入文字檔開成新稿子', () => {
         ),
       ),
     );
-    expect(html).toContain(IMPORT_TEXT_FILE_BUTTON);
-    // 首頁按鈕就叫「匯入文字檔」，不再帶「把文字檔的內容開成新稿子」副標
+    expect(html).toContain(IMPORT_TEXT_FILE_LINK);
+    // WO-156：首頁入口是小字連結「或從文字檔匯入」，不再帶「把文字檔的內容開成新稿子」副標
     expect(html).not.toContain(IMPORT_TEXT_FILE_HINT);
     expect(html).not.toContain('import-text-error');
     expect(inputProps).not.toBeNull();

@@ -191,8 +191,9 @@ describe('WO-91 用字與朗讀', () => {
   it('檔案頁與首頁用同一套裝置稱呼，並顯示上次編輯', () => {
     expect(localDevicePhrase(false)).toBe('這支手機');
     expect(localDevicePhrase(true)).toBe('這個裝置');
-    expect(stashDraftHint(false)).toBe('立刻存進這支手機的 App 空間，防止掉字');
-    expect(stashDraftHint(true)).toBe('立刻存進這個裝置的 App 空間，防止掉字');
+    // WO-156：說明改成「只留在…」，講清楚暫存不是檔案。
+    expect(stashDraftHint(false)).toBe('只留在這支手機的 App 空間，防止掉字');
+    expect(stashDraftHint(true)).toBe('只留在這個裝置的 App 空間，防止掉字');
 
     const at = new Date(2026, 10, 15, 9, 5).getTime();
     expect(

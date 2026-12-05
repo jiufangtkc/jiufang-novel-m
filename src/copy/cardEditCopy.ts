@@ -33,7 +33,7 @@ export const UNDO_BUTTON = '復原';
 export const PUT_BACK_ORIGINAL_BUTTON = '放回原位置';
 export const JUMP_TO_CARD_BUTTON = '看卡片';
 
-export const DELETED_CARDS_TITLE = '最近刪除';
+export const DELETED_CARDS_TITLE = '最近刪除的卡片';
 export const DELETED_CARDS_EMPTY = '沒有最近刪除的卡片。';
 
 export const ORGANIZE_CATEGORIES_BUTTON = '整理分類';
@@ -80,7 +80,7 @@ export function deleteSubcardsImpact(count: number | string): string {
 
 /** 刪除確認視窗提示句 */
 export function deleteCardConfirmHint(_device: string = '這支手機'): string {
-  return `刪除後 10 秒內可以按「復原」；之後也能到資料集最下方的「最近刪除」放回原位置。`;
+  return `刪除後 10 秒內可以按「復原」；之後也能到資料集最下方的「最近刪除的卡片」放回原位置。`;
 }
 
 /** 刪除後提示（支援子卡片與倒數） */
@@ -114,7 +114,7 @@ export function deletedCardsListHint(deviceOrComputer: string | boolean = '這�
   } else if (typeof deviceOrComputer === 'string' && deviceOrComputer.trim().length > 0) {
     device = deviceOrComputer.trim();
   }
-  return `最近刪除的 10 項會留在${device}，可從分類清單最下方的「最近刪除」放回來`;
+  return `最近刪除的 10 項會留在${device}，可從分類清單最下方的「最近刪除的卡片」放回來`;
 }
 
 /** 放回原位置後提示 */
