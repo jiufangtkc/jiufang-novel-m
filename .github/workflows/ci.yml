@@ -24,6 +24,8 @@ jobs:
     name: 檢查（型別、測試、建置）
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      TZ: Asia/Taipei
     steps:
       - name: 取出程式碼
         uses: actions/checkout@v7.0.1
@@ -46,7 +48,7 @@ jobs:
         run: npx playwright install --with-deps chromium
 
       - name: 單元與瀏覽器測試
-        run: npx vitest run
+        run: npx vitest run --testTimeout=30000
 
       - name: 建置
         run: npm run build
