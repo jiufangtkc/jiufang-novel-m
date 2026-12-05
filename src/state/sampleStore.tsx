@@ -148,7 +148,7 @@ import {
   type StoredBookMark,
 } from '../db/library';
 import { isBookRemoved, removedBookIds } from '../db/removedBooks';
-import { deviceKeysOf, removeProjectFromDevice } from './removeFromDevice';
+import { deviceKeysOf, removeProjectAndAnnounce } from './removeFromDevice';
 import {
   canPromoteAfterLeaveFlush,
   getLocalSpaceStash,
@@ -312,7 +312,9 @@ import { setStashFlusher } from './stashFlush';
 import {
   clearCoveredDrafts,
   currentDraftSeq,
+  draftsAppliedTo,
   loadPendingDrafts,
+  noteAppliedPendingDrafts,
   recoverDraftsIntoTree,
   rememberPendingDraft,
 } from '../editor/pendingDrafts';
@@ -5597,6 +5599,8 @@ export function SampleProvider({
           // 同一章的正文框草稿只有「時間較新」才蓋上去（較舊的不可蓋掉較新的離章副本）。
           const pendingDrafts = typeof localStorage === 'undefined' ? [] : loadPendingDrafts(localStorage);
           const recovered = recoverDraftsIntoTree(book.tree, pendingDrafts, draft, book.key);
+          // 記下這個分頁已套回的舊副本，之後整本存成功才清這幾份（別的分頁留的不動）。
+          noteAppliedPendingDrafts(draftsAppliedTo(book.tree, pendingDrafts, book.key));
           const tree = recovered.tree;
           if (recovered.livePicked && draft) {
             // 救回的字還只在記憶體裡：先併進離章副本（等整本寫入成功才清），再清掉正文框草稿，
@@ -5904,13 +5908,7 @@ export function SampleProvider({
     const removeFromDeviceAction = async (id: string): Promise<boolean> => {
       const project = stateRef.current.projects.find((item) => item.id === id);
       if (!project) return false;
-      const done = await removeProjectFromDevice({ project, store: deviceStore() });
-      if (!done) {
-        dispatch({ type: 'toast', message: '沒能刪掉這個裝置上的稿子，稿子還在，請再試一次。' });
-        return false;
-      }
-      dispatch({ type: 'remove-project', id });
-      return true;
+      return removeProjectAndAnnounce({ project, store: deviceStore(), dispatch });
     };
     // WO-143：開檔遇到同一本時，問使用者（由畫面提供）；取代後刪舊的走同一條既有的刪除流程。
     const duplicateOpenHooks = (options?: OpenDuplicateOptions) =>

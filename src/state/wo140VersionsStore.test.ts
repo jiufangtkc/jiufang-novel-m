@@ -565,7 +565,7 @@ describe('WO-140 第 3 段：稿子版本狀態管理與本機暫存／存檔接
         removeCopy: async (key) => space.remove(key),
         removeTarget: async () => undefined,
       });
-      expect(ok).toBe(true);
+      expect(ok).toBe('complete');
       state = reduce(state, { type: 'remove-project', id: proj.id });
     }
     expect(await loadStoredBooks()).toEqual([]);

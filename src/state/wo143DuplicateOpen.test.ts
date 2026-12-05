@@ -21,7 +21,8 @@ import {
 } from './importEvents';
 import { createDeviceOnlyProbe } from './deviceOnlyContent';
 import { resetNavMemoryCache, saveCardDraft } from './navMemory';
-import { removeProjectFromDevice } from './removeFromDevice';
+import { removeProjectAndAnnounce, removeProjectFromDevice } from './removeFromDevice';
+import { REMOVE_FROM_DEVICE_LEFTOVERS } from '../copy/userFacing';
 import {
   createState,
   linkImportEventsToBytes,
@@ -153,7 +154,7 @@ async function removeOld(id: string): Promise<boolean> {
     removeCopy: (key) => space.remove(key),
     removeTarget: async () => undefined,
   });
-  if (!done) return false;
+  if (done === 'body-failed') return false;
   dispatch({ type: 'remove-project', id });
   return true;
 }
@@ -338,6 +339,33 @@ describe('WO-143：replace（用剛選的檔取代）', () => {
     expect(await listBooks()).toHaveLength(2);
     const toasts = dispatched.filter((a) => a.type === 'toast');
     expect(toasts.at(-1)).toMatchObject({ message: REPLACE_OLD_REMOVE_FAILED });
+  });
+
+  it('WO-158：舊的主體已刪、只有殘留檔案把手沒清掉：照樣取代，舊的從清單拿掉，只多一句提示', async () => {
+    const bytes = await sampleDb('【範例】道劍', '正文', UUID_A);
+    const first = (await openOnce('道劍.db', bytes))!;
+    const second = (await openOnce('道劍.db', bytes, {
+      ask: async () => 'replace',
+      removeOld: async (id) => {
+        const project = state.projects.find((item) => item.id === id);
+        if (!project) return false;
+        return removeProjectAndAnnounce({
+          project,
+          store,
+          dispatch,
+          removeCopy: (key) => space.remove(key),
+          removeTarget: async () => {
+            throw new Error('把手清不掉');
+          },
+        });
+      },
+    }))!;
+    expect(state.projects.map((p) => p.id)).toEqual([second.id]);
+    expect(await getBook(first.id)).toBeNull();
+    const toasts = dispatched.filter((a) => a.type === 'toast');
+    expect(toasts.at(-1)).toMatchObject({ message: REMOVE_FROM_DEVICE_LEFTOVERS });
+    // 取代成功，不會跳「兩份都還在」那句。
+    expect(toasts.some((a) => a.type === 'toast' && a.message === REPLACE_OLD_REMOVE_FAILED)).toBe(false);
   });
 
   it('匯入事件次數：同內容取代後事件由新稿承接，次數不變、不重複算', async () => {

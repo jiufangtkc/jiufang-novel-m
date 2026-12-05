@@ -376,7 +376,7 @@ describe('WO-138 第 3 段：sampleStore 最小接線', () => {
       removeCopy: async (key) => space.remove(key),
       removeTarget: async () => undefined,
     });
-    expect(removedOk).toBe(true);
+    expect(removedOk).toBe('complete');
     state = reduce(state, { type: 'remove-project', id: currentProject.id });
     expect(await loadStoredBooks()).toEqual([]);
   });
