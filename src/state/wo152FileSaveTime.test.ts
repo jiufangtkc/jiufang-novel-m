@@ -140,7 +140,7 @@ async function removeOld(id: string): Promise<boolean> {
     removeCopy: (key) => spaces.current!.remove(key),
     removeTarget: async () => undefined,
   });
-  if (!done) return false;
+  if (done === 'body-failed') return false;
   dispatch({ type: 'remove-project', id });
   return true;
 }

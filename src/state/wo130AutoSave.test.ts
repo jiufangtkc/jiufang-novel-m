@@ -642,7 +642,7 @@ describe('WO-130 甲段：自動存檔管線、單飛鎖、權限與寫回安全
       removeCopy: async () => {},
       removeTarget: (k) => targetStore.remove!(k),
     });
-    expect(ok).toBe(true);
+    expect(ok).toBe('complete');
     expect(recallOpenFile('p-1763697600005')).toBeUndefined();
     expect(await targetStore.load('p-1763697600005')).toBeNull();
   });

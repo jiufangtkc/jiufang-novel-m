@@ -17,7 +17,7 @@ export interface PendingDraft {
   text: string;
   /** 留下這份副本的時間（毫秒）。重開時跟正文框草稿（live draft）的時間比，較新的那份才算數；舊資料沒有就當 0。 */
   at?: number;
-  /** 這一次開啟 App 的代號：不同代號（上次留下的）一律視為「已被之後任何一次成功寫入涵蓋」。 */
+  /** 這一次開啟 App 的代號：整本寫入成功時，只清本分頁自己的副本，以及本分頁啟動時已套回的舊副本；其他分頁留的不動。 */
   session: string;
   /** 本次開啟內的遞增序號：寫入開始時的序號 ≥ 副本序號，代表那次寫入的狀態已含這份文字。 */
   seq: number;
@@ -89,12 +89,54 @@ export function liveDraftIsNewer(
   return !same || live.at > (same.at ?? 0);
 }
 
-/** 整本寫入成功後呼叫：清掉這本稿子「序號 ≤ 寫入開始時序號」的副本；之後才留下的副本保留。 */
+/** 這個分頁啟動時載入、而且已經套回章節樹的舊副本。同一份副本以「稿子＋章＋session＋序號」認定。 */
+const appliedAtStartup: PendingDraft[] = [];
+
+function sameDraft(a: PendingDraft, b: PendingDraft): boolean {
+  return (
+    a.projectId === b.projectId && a.chapterId === b.chapterId && a.session === b.session && a.seq === b.seq
+  );
+}
+
+/** 啟動時，這一批副本裡「真的套回這本稿子章節樹」的那幾份（找不到的章不算）。 */
+export function draftsAppliedTo(
+  nodes: ChapterNode[],
+  drafts: readonly PendingDraft[],
+  projectId: string,
+): PendingDraft[] {
+  return drafts.filter((draft) => draft.projectId === projectId && Boolean(findNode(nodes, draft.chapterId)));
+}
+
+/** 記下這個分頁啟動時已套回的副本；之後整本寫入成功，這幾份才算被涵蓋、可以清。 */
+export function noteAppliedPendingDrafts(drafts: readonly PendingDraft[]): void {
+  for (const draft of drafts) {
+    if (!appliedAtStartup.some((item) => sameDraft(item, draft))) appliedAtStartup.push(draft);
+  }
+}
+
+/**
+ * 整本寫入成功後呼叫，只清這個分頁自己的東西：
+ * 1. 本分頁自己留的、序號 ≤ 寫入開始序號的副本；
+ * 2. 本分頁啟動時已套回這本稿子的舊副本（副本沒被別的分頁換成新的才算）。
+ * 其他分頁留下的副本一律保留，之後才留下的副本也保留。
+ */
 export function clearCoveredDrafts(store: KeyValueStore, projectId: string, startSeq: number): void {
   const all = loadPendingDrafts(store);
   const kept = all.filter(
-    (item) => !(item.projectId === projectId && (item.session !== SESSION || item.seq <= startSeq)),
+    (item) =>
+      !(
+        item.projectId === projectId &&
+        ((item.session === SESSION && item.seq <= startSeq) || appliedAtStartup.some((a) => sameDraft(a, item)))
+      ),
   );
+  if (kept.length !== all.length) save(store, kept);
+}
+
+/** 刪稿時用：清掉屬於這幾個稿子代號的離章副本，其他稿的副本原樣保留。 */
+export function removePendingDraftsOf(store: KeyValueStore, projectIds: readonly string[]): void {
+  const ids = new Set(projectIds);
+  const all = loadPendingDrafts(store);
+  const kept = all.filter((item) => !ids.has(item.projectId));
   if (kept.length !== all.length) save(store, kept);
 }
 

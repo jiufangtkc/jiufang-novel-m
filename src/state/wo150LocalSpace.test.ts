@@ -435,7 +435,7 @@ describe('WO-150 刪稿', () => {
         removedArchives.push(key);
       },
     });
-    expect(done).toBe(true);
+    expect(done).toBe('complete');
     expect(removedCopies).toEqual([a]);
     expect(removedArchives).toEqual([a]);
     expect(loadLocalIndex(store).map((e) => e.id)).toEqual([b]);
@@ -453,7 +453,7 @@ describe('WO-150 刪稿', () => {
         removedArchives.push(key);
       },
     });
-    expect(done).toBe(true);
+    expect(done).toBe('complete');
     expect(removedArchives.sort()).toEqual(['file-1800000000051', 'p-1800000000051']);
     unmarkBookRemoved('p-1800000000051');
     unmarkBookRemoved('file-1800000000051');
@@ -469,7 +469,8 @@ describe('WO-150 刪稿', () => {
         throw new Error('封存庫打不開');
       },
     });
-    expect(done).toBe(true);
+    // WO-158：稿子主體照樣刪掉（不擋刪稿），但不再裝作全清乾淨，回「還有零碎暫存」。
+    expect(done).toBe('leftovers');
     unmarkBookRemoved('p-1800000000061');
   });
 

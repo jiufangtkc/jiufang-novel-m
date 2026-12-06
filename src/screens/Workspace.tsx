@@ -4,6 +4,7 @@ import { Outlet, useLocation, useParams } from 'react-router-dom';
 import { AppNav, showsLandscapeRail } from '../components/AppNav';
 import { useLayout } from '../layout';
 import { useProject, useSample } from '../state/sampleStore';
+import { survivesPathChange } from './toastOnNavigate';
 import { createSaveShortcutHandler, hasOpenDialog } from './saveShortcuts';
 
 export function Workspace() {
@@ -24,7 +25,8 @@ export function Workspace() {
     if (previousPathnameRef.current === pathname) return;
     previousPathnameRef.current = pathname;
     if (state.toast != null) {
-      actions.toast(null);
+      // WO-158：取代同一本稿時的「零碎暫存」提示切頁後還要看得到，其餘照舊清掉。
+      if (!survivesPathChange(state.toast)) actions.toast(null);
     }
     // pathname 變更時才讀當輪的 state.toast 與 actions
     // eslint-disable-next-line react-hooks/exhaustive-deps
