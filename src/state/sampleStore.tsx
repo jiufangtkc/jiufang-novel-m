@@ -72,11 +72,11 @@ import {
   OPEN_DB_NEWER_VERSION,
   OPEN_DB_NOT_JIUFANG,
   OPEN_DB_STORAGE_FAIL,
-  SAVE_AND_STASH_FAIL,
   SAVE_AS_LOCAL_STASH_FAIL,
   SAVE_CONFLICT_TOAST,
   SAVE_DOWNLOAD_LOCAL_STASH_FAIL,
-  SAVE_FATAL_FAIL,
+  SAVE_FAIL_STASH_OK,
+  SAVE_FAIL_STASH_UNSURE,
   SAVE_PERMISSION_DENIED,
   SAVE_PICKER_ABORTED_TOAST,
   SAVE_SHARE_LOCAL_STASH_FAIL,
@@ -348,7 +348,7 @@ export function toastDurationMs(message: string): number {
   if (message === AUTOSAVE_FAILED_TOAST) return TOAST_OPEN_FAIL_MS;
   if (message === SAVE_CONFLICT_TOAST) return TOAST_OPEN_FAIL_MS;
   if (message === STASH_AUTO_FAILED_TOAST) return TOAST_OPEN_FAIL_MS;
-  if (message === SAVE_AND_STASH_FAIL) return TOAST_OPEN_FAIL_MS;
+  if (message === SAVE_FAIL_STASH_UNSURE) return TOAST_OPEN_FAIL_MS;
   if (message === SAVE_AS_LOCAL_STASH_FAIL) return TOAST_OPEN_FAIL_MS;
   if (message === SAVE_SHARE_LOCAL_STASH_FAIL) return TOAST_OPEN_FAIL_MS;
   if (message === SAVE_DOWNLOAD_LOCAL_STASH_FAIL) return TOAST_OPEN_FAIL_MS;
@@ -3116,11 +3116,12 @@ export function applySaveOutcome(
   projectId: string,
   outcome: SaveOutcome,
   mode: 'save' | 'save-as',
-  options?: { localStashOk?: boolean },
+  options?: { localStashOk?: boolean; stashConfirmed?: boolean },
 ) {
   const stashFailedNotice =
     options?.localStashOk === false ? localStashFailedSaveAsNotice(outcome) : null;
-  const text = stashFailedNotice ?? saveNotice(outcome);
+  const text =
+    stashFailedNotice ?? saveNotice(outcome, { stashConfirmed: options?.stashConfirmed });
   if (text) dispatch({ type: 'toast', message: text });
   if (outcome.kind === 'saved' || outcome.kind === 'saved-under-new-title') {
     dispatch({ type: 'record-project-save', projectId, atMs: Date.now() });
@@ -4609,6 +4610,10 @@ export async function runManualSaveProject(input: {
   const snapFn = input.snapshot ?? snapshotManuscript;
   let builtBytes: Uint8Array | null = null;
   let stashStepFailed = false;
+  // WO-158：這一次手動存檔的暫存步驟（snapFn 第三個參數 true＝寫進 App 暫存空間）確實寫完了，才算確認。
+  let stashDoneThisTime = false;
+  const stashConfirmedNow = (): boolean =>
+    stashDoneThisTime && !stashStepFailed;
   const runManual = async (): Promise<SaveOutcome | null> => {
     try {
       const outcome = await saveProjectFromClick({
@@ -4642,18 +4647,12 @@ export async function runManualSaveProject(input: {
             filename: snapProject.filename || projectSaveFilename(snapProject.title, snapProject.filename),
           });
           builtBytes = snap.bytes;
+          stashDoneThisTime = true;
           return snap.bytes;
         },
       });
-      const localStashBroken = stashStepFailed || Boolean(input.isStashFailed?.(project.id));
-      if (
-        localStashBroken &&
-        (outcome.kind === 'invalid-database' || outcome.kind === 'write-failed')
-      ) {
-        dispatch({ type: 'toast', message: SAVE_AND_STASH_FAIL });
-      } else {
-        applySaveOutcome(dispatch, project.id, outcome, 'save');
-      }
+      // WO-158：失敗時說哪一句，只看這一次暫存是否確認成功（沒走到暫存、暫存壞了都走第二句）。
+      applySaveOutcome(dispatch, project.id, outcome, 'save', { stashConfirmed: stashConfirmedNow() });
       if (outcome.kind === 'external-conflict') {
         input.onConflict?.(project.id);
       }
@@ -4684,7 +4683,7 @@ export async function runManualSaveProject(input: {
       }
       return outcome;
     } catch {
-      dispatch({ type: 'toast', message: stashStepFailed ? SAVE_AND_STASH_FAIL : SAVE_FATAL_FAIL });
+      dispatch({ type: 'toast', message: stashConfirmedNow() ? SAVE_FAIL_STASH_OK : SAVE_FAIL_STASH_UNSURE });
       return null;
     }
   };
@@ -6422,7 +6421,7 @@ export function SampleProvider({
           } catch {
             dispatch({
               type: 'toast',
-              message: stashFailedRef.current[project.id] ? SAVE_AND_STASH_FAIL : SAVE_FATAL_FAIL,
+              message: SAVE_FAIL_STASH_UNSURE, // WO-158：另存沒有「這一次確認暫存成功」的資訊，一律第二句
             });
             return null;
           }

@@ -2,7 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   SAVE_AS_LOCAL_STASH_FAIL,
   SAVE_DOWNLOAD_LOCAL_STASH_FAIL,
-  SAVE_FATAL_FAIL,
+  SAVE_FAIL_STASH_OK,
+  SAVE_FAIL_STASH_UNSURE,
   SAVE_HANDED_OFF_DOWNLOAD_TOAST,
   SAVE_HANDED_OFF_SHARE_TOAST,
   SAVE_SHARE_LOCAL_STASH_FAIL,
@@ -114,7 +115,11 @@ describe('WO-133 第 4 段：另存交付與畫面結果一致（中-4c）', () 
     expect(state.saveMeta[projectId]?.lastExportMs).toBeTypeOf('number');
     expect(actions.some((a) => a.type === 'promote-stored')).toBe(false);
     expect(actions.some((a) => a.type === 'note-title-in-file')).toBe(true);
-    expect(actions.some((a) => a.type === 'toast' && a.message === SAVE_FATAL_FAIL)).toBe(false);
+    expect(
+      actions.some(
+        (a) => a.type === 'toast' && (a.message === SAVE_FAIL_STASH_OK || a.message === SAVE_FAIL_STASH_UNSURE),
+      ),
+    ).toBe(false);
     expect(state.toast).toBe(SAVE_AS_LOCAL_STASH_FAIL);
     expect(toastDurationMs(SAVE_AS_LOCAL_STASH_FAIL)).toBe(5000);
   });
@@ -158,7 +163,11 @@ describe('WO-133 第 4 段：另存交付與畫面結果一致（中-4c）', () 
       expect(result.localStashOk).toBe(false);
       expect(state.projects.find((p) => p.id === projectId)?.origin).not.toBe('file');
       expect(state.saveMeta[projectId]?.lastExportMs).toBeTypeOf('number');
-      expect(actions.some((a) => a.type === 'toast' && a.message === SAVE_FATAL_FAIL)).toBe(false);
+      expect(
+        actions.some(
+          (a) => a.type === 'toast' && (a.message === SAVE_FAIL_STASH_OK || a.message === SAVE_FAIL_STASH_UNSURE),
+        ),
+      ).toBe(false);
       expect(state.toast).toBe(expectedToast);
       expect(toastDurationMs(expectedToast)).toBe(5000);
     }

@@ -9,9 +9,8 @@ import {
   AUTOSAVE_FAILED_ARIA,
   AUTOSAVE_FAILED_TOAST,
   IMPORT_TEXT_STORAGE_FAIL,
-  SAVE_AND_STASH_FAIL,
-  SAVE_FATAL_FAIL,
-  SAVE_PARTIAL_FAIL,
+  SAVE_FAIL_STASH_OK,
+  SAVE_FAIL_STASH_UNSURE,
   STASH_AUTO_FAILED_TOAST,
   STASH_FAILED_BADGE,
   stashFailedAria,
@@ -37,8 +36,9 @@ import { firstFileNode } from './testing/firstFile';
 const NOW_MS = Date.parse('2026-11-23T17:10:00+08:00');
 
 describe('WO-132 嚴-4：暫存失敗提示、自動存檔失敗文案與 IMPORT_TEXT_STORAGE_FAIL', () => {
-  it('用字逐字與臺灣繁體檢查，且不動已定案之 SAVE_FATAL_FAIL／SAVE_PARTIAL_FAIL', () => {
-    expect(AUTOSAVE_FAILED_TOAST).toBe('自動存檔沒成功，稿件仍在 APP 暫存空間。請按「儲存專案」');
+  it('用字逐字與臺灣繁體檢查，且不動已定案之 SAVE_FAIL_STASH_OK', () => {
+    // WO-158：自動存檔失敗改第三句；舊 WO-132 的暫定句併進第二句。
+    expect(AUTOSAVE_FAILED_TOAST).toBe('自動存檔沒成功，請按「儲存專案」再試一次');
     expect(AUTOSAVE_FAILED_ARIA).toBe('自動存檔沒成功，按了會儲存專案');
     expect(IMPORT_TEXT_STORAGE_FAIL).toBe('這個裝置存不下這份稿子，這次沒有匯入。');
     expect(IMPORT_TEXT_STORAGE_FAIL).not.toContain('這台裝置');
@@ -46,11 +46,10 @@ describe('WO-132 嚴-4：暫存失敗提示、自動存檔失敗文案與 IMPORT
     expect(stashFailedAria(true)).toBe('暫存沒成功，點一下儲存專案');
     expect(stashFailedAria(false)).toBe('暫存沒成功，點一下另存專案');
     expect(STASH_AUTO_FAILED_TOAST).toBe('剛剛沒能暫存在這個裝置，請按「儲存專案」或「另存專案」保住稿件');
-    expect(SAVE_AND_STASH_FAIL).toBe('存檔沒成功，也還沒存進這個裝置的暫存空間，請不要關掉頁面並再試一次');
-    expect(SAVE_FATAL_FAIL).toBe('存檔失敗。稿件目前仍在 APP 暫存空間。');
-    expect(SAVE_PARTIAL_FAIL).toBe(SAVE_FATAL_FAIL);
+    expect(SAVE_FAIL_STASH_UNSURE).toBe('存檔沒成功，請先別關掉頁面，按「立刻暫存稿子」後再試一次');
+    expect(SAVE_FAIL_STASH_OK).toBe('存檔失敗。稿件目前仍在 APP 暫存空間。');
     expect(toastDurationMs(STASH_AUTO_FAILED_TOAST)).toBe(5000);
-    expect(toastDurationMs(SAVE_AND_STASH_FAIL)).toBe(5000);
+    expect(toastDurationMs(SAVE_FAIL_STASH_UNSURE)).toBe(5000);
     expect(toastDurationMs(AUTOSAVE_FAILED_TOAST)).toBe(5000);
   });
 
@@ -221,7 +220,7 @@ describe('WO-132 嚴-4：暫存失敗提示、自動存檔失敗文案與 IMPORT
     expect(state.saveMeta[key]?.lastAutoSaveMs).toBe(NOW_MS + 3000);
   });
 
-  it('手動存檔於建立本機暫存副本失敗時顯示 SAVE_AND_STASH_FAIL，頁首與檔案頁狀態正確露出暫存失敗', async () => {
+  it('手動存檔於建立本機暫存副本失敗時顯示 SAVE_FAIL_STASH_UNSURE（第二句），頁首與檔案頁狀態正確露出暫存失敗', async () => {
     const id = 'p-1763889000003';
     let state = createState(new Date(NOW_MS));
     state = reduce(state, { type: 'add-project', id, title: '【範例】雙敗提示測試', shape: 'novel', startedMs: NOW_MS });
@@ -262,7 +261,7 @@ describe('WO-132 嚴-4：暫存失敗提示、自動存檔失敗文案與 IMPORT
     });
     expect(out).toEqual({ kind: 'invalid-database' });
     expect(markedStashFail).toBe(true);
-    expect(state.toast).toBe(SAVE_AND_STASH_FAIL);
+    expect(state.toast).toBe(SAVE_FAIL_STASH_UNSURE);
 
     const headerKind = resolveHeaderSaveDisplay({
       isSample: false,

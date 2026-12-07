@@ -63,10 +63,6 @@ export const OPEN_DB_HINT ='請選擇使用九方編輯器編寫的 .db 稿件�
 
 export const SAVE_PERMISSION_DENIED = '沒有寫入權限，請再按一次並選「允許」。';
 
-export const SAVE_PARTIAL_FAIL = '存檔失敗。稿件目前仍在 APP 暫存空間。';
-
-export const SAVE_FATAL_FAIL = '存檔失敗。稿件目前仍在 APP 暫存空間。';
-
 export const STASH_FAIL = '暫存沒成功，請再按一次「立刻暫存稿子」';
 
 /** 第 2 階段章節目錄。 */
@@ -751,7 +747,14 @@ export function lastFileSavedLabel(timeText: string): string {
   return `上次存檔 ${timeText}`;
 }
 export const AUTOSAVE_RESUMED_TOAST = '已恢復自動存檔';
-export const AUTOSAVE_FAILED_TOAST = '自動存檔沒成功，稿件仍在 APP 暫存空間。請按「儲存專案」';
+
+// WO-158（暫定，待九方審）：存檔失敗三句，各用在不同情況，不混用。
+// 第一句：手動存檔沒成功，而且這一次確認過暫存有成功。
+export const SAVE_FAIL_STASH_OK = '存檔失敗。稿件目前仍在 APP 暫存空間。';
+// 第二句：手動存檔沒成功，而且暫存沒成功，或程式不確定。
+export const SAVE_FAIL_STASH_UNSURE = '存檔沒成功，請先別關掉頁面，按「立刻暫存稿子」後再試一次';
+// 第三句：只要是自動存檔沒成功，一律這句，不細分暫存有沒有成功。
+export const AUTOSAVE_FAILED_TOAST = '自動存檔沒成功，請按「儲存專案」再試一次';
 
 // WO-132 嚴-4（暫定，待九方審）：暫存失敗標示與提示用字。
 export const STASH_FAILED_BADGE = '暫存沒成功';
@@ -759,7 +762,6 @@ export function stashFailedAria(canWriteBack: boolean): string {
   return canWriteBack ? '暫存沒成功，點一下儲存專案' : '暫存沒成功，點一下另存專案';
 }
 export const STASH_AUTO_FAILED_TOAST = '剛剛沒能暫存在這個裝置，請按「儲存專案」或「另存專案」保住稿件';
-export const SAVE_AND_STASH_FAIL = '存檔沒成功，也還沒存進這個裝置的暫存空間，請不要關掉頁面並再試一次';
 
 // WO-132 嚴-2（暫定，待九方審）：寫回外部檔前發現檔案已被別處更新的提醒用字。
 export const SAVE_CONFLICT_BADGE = '檔案已被外部更新';
