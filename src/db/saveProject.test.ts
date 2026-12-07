@@ -176,7 +176,9 @@ describe('儲存專案', () => {
     await box.store.save('book-1', { filename: '原稿.db', file });
     const outcome = await saveProjectToPlace(box.env, 'book-1', NEXT, '書名.db');
     expect(outcome).toEqual({ kind: 'write-failed', restored: true });
-    expect(saveNotice(outcome)).toBe('存檔失敗。稿件目前仍在 APP 暫存空間。');
+    // WO-158：句子改看「這一次是否確認暫存成功」，不再看 restored。沒傳＝不確定＝第二句。
+    expect(saveNotice(outcome)).toBe('存檔沒成功，請先別關掉頁面，按「立刻暫存稿子」後再試一次');
+    expect(saveNotice(outcome, { stashConfirmed: true })).toBe('存檔失敗。稿件目前仍在 APP 暫存空間。');
     expect(Array.from(file.bytes)).toEqual(Array.from(ORIGINAL));
   });
 

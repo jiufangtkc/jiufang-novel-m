@@ -1,9 +1,9 @@
 import {
   SAVE_CONFLICT_TOAST,
-  SAVE_FATAL_FAIL,
+  SAVE_FAIL_STASH_OK,
+  SAVE_FAIL_STASH_UNSURE,
   SAVE_HANDED_OFF_DOWNLOAD_TOAST,
   SAVE_HANDED_OFF_SHARE_TOAST,
-  SAVE_PARTIAL_FAIL,
   SAVE_PERMISSION_DENIED,
   SAVE_USE_SAVE_AS_TOAST,
   TOAST_SAVED_UNDER_NEW_TITLE,
@@ -38,7 +38,14 @@ export interface SaveEnvironment {
   share(filename: string, bytes: Uint8Array): Promise<'shared' | 'downloaded' | 'cancelled'>;
 }
 
-export function saveNotice(outcome: SaveOutcome): string | null {
+/**
+ * WO-158：存檔失敗要說哪一句，看「這一次是否確認暫存成功」（stashConfirmed），不看 outcome.restored。
+ * 沒傳就當不確定，走第二句，不打包票。
+ */
+export function saveNotice(
+  outcome: SaveOutcome,
+  options?: { stashConfirmed?: boolean },
+): string | null {
   switch (outcome.kind) {
     case 'saved':
       return '已儲存';
@@ -61,9 +68,8 @@ export function saveNotice(outcome: SaveOutcome): string | null {
     case 'permission-denied':
       return SAVE_PERMISSION_DENIED;
     case 'write-failed':
-      return outcome.restored ? SAVE_PARTIAL_FAIL : SAVE_FATAL_FAIL;
     case 'invalid-database':
-      return SAVE_FATAL_FAIL;
+      return options?.stashConfirmed === true ? SAVE_FAIL_STASH_OK : SAVE_FAIL_STASH_UNSURE;
     default:
       return null;
   }

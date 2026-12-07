@@ -15,7 +15,7 @@ import {
   undoToastSpoken,
 } from '../copy/cardEditCopy';
 import {
-  SAVE_FATAL_FAIL,
+  SAVE_FAIL_STASH_OK,
   SETTINGS_WRITING_LOG_HINT,
   VISUAL_WRITING_RECORD,
   categoryRowAria,
@@ -226,12 +226,12 @@ describe('WO-91 用字與朗讀', () => {
   });
 
   it('存檔失敗用定案句；開啟稿子不說已匯入；只改每日目標不說全書目標', () => {
-    expect(SAVE_FATAL_FAIL).toBe('存檔失敗。稿件目前仍在 APP 暫存空間。');
+    expect(SAVE_FAIL_STASH_OK).toBe('存檔失敗。稿件目前仍在 APP 暫存空間。');
     const store = readFileSync(new URL('../state/sampleStore.tsx', import.meta.url), 'utf8');
     expect(store).not.toContain('這支裝置');
     expect(store).not.toMatch(/message:\s*'已匯入檔案'/);
     expect(store).not.toMatch(/toast:\s*'已匯入檔案'/);
-    expect(store).toContain('SAVE_FATAL_FAIL');
+    expect(store).toContain('SAVE_FAIL_STASH_UNSURE');
     expect(goalApplyPlan(1000, 1500, 100000, 100000)).toEqual({ daily: true, book: false });
     expect(goalApplyPlan(1000, 1000, 100000, 80000)).toEqual({ daily: false, book: true });
     expect(goalApplyPlan(1000, 1000, 100000, 100000)).toEqual({ daily: false, book: false });
@@ -241,7 +241,7 @@ describe('WO-91 用字與朗讀', () => {
     const phrases = [
       VISUAL_WRITING_RECORD,
       SETTINGS_WRITING_LOG_HINT,
-      SAVE_FATAL_FAIL,
+      SAVE_FAIL_STASH_OK,
       dailyProgressAriaLabel(12345, 10000, true),
       dailyProgressDisplayLabel(12345, 10000, true),
       categoryRowAria('角色', 12),

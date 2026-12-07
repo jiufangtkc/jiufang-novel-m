@@ -5,7 +5,8 @@ import {
   OPEN_DB_NEWER_VERSION,
   OPEN_DB_NOT_JIUFANG,
   OPEN_DB_STORAGE_FAIL,
-  SAVE_FATAL_FAIL,
+  SAVE_FAIL_STASH_OK,
+  SAVE_FAIL_STASH_UNSURE,
   openFileErrorMessage,
 } from '../copy/userFacing';
 import * as browserSpace from '../db/browserSpace';
@@ -105,7 +106,7 @@ function makeMemoryDiskFile(initialBytes: Uint8Array, name = '範例.db'): {
 }
 
 describe('WO-133 第 2 段：記不住原檔位置照常開稿與開檔錯誤分流', () => {
-  it('targets.save 拋出 IndexedDB 錯誤時，picker 與 importFile 核心流程皆正常開稿且不顯示 OPEN_DB_FAIL，當次存檔仍可寫回且不報 SAVE_FATAL_FAIL', async () => {
+  it('targets.save 拋出 IndexedDB 錯誤時，picker 與 importFile 核心流程皆正常開稿且不顯示 OPEN_DB_FAIL，當次存檔仍可寫回且不報存檔失敗句', async () => {
     const sampleBytes = await buildSampleDbBytes();
     const { file: diskFile, getWriteCount } = makeMemoryDiskFile(sampleBytes, '霧港範例.db');
 
@@ -158,7 +159,7 @@ describe('WO-133 第 2 段：記不住原檔位置照常開稿與開檔錯誤分
     expect(actions.some((a) => a.type === 'toast' && a.message === OPEN_DB_FAIL)).toBe(false);
     expect(recallOpenFile(opened.id)).toBe(diskFile);
 
-    // 同一輪操作中（targets.load 也壞掉時），手動儲存透過記憶體把手直接寫回，不報 SAVE_FATAL_FAIL
+    // 同一輪操作中（targets.load 也壞掉時），手動儲存透過記憶體把手直接寫回，不報存檔失敗句
     const pickedSpy = vi.fn(async () => null);
     const saveEnv: SaveEnvironment = {
       canPickFiles: true,
@@ -185,10 +186,14 @@ describe('WO-133 第 2 段：記不住原檔位置照常開稿與開檔錯誤分
     expect(manualOutcome).toEqual({ kind: 'saved', filename: '霧港範例.db' });
     expect(getWriteCount()).toBe(1);
     expect(pickedSpy).not.toHaveBeenCalled();
-    expect(saveActions.some((a) => a.type === 'toast' && a.message === SAVE_FATAL_FAIL)).toBe(false);
+    expect(
+      saveActions.some(
+        (a) => a.type === 'toast' && (a.message === SAVE_FAIL_STASH_OK || a.message === SAVE_FAIL_STASH_UNSURE),
+      ),
+    ).toBe(false);
 
     // 同時確認無原檔把手（importFile 路徑）且 targets.save 失敗時，一樣可正常開稿；
-    // 之後按下儲存可改走選存檔位置視窗，不報 SAVE_FATAL_FAIL
+    // 之後按下儲存可改走選存檔位置視窗，不報存檔失敗句
     const imported = await openDatabaseManuscript({
       filename: '霧港匯入.db',
       bytes: sampleBytes,
@@ -222,7 +227,11 @@ describe('WO-133 第 2 段：記不住原檔位置照常開稿與開檔錯誤分
     });
     expect(pickOutcome).toEqual({ kind: 'saved', filename: '另選位置.db' });
     expect(getPickedWrites()).toBe(1);
-    expect(saveActions.some((a) => a.type === 'toast' && a.message === SAVE_FATAL_FAIL)).toBe(false);
+    expect(
+      saveActions.some(
+        (a) => a.type === 'toast' && (a.message === SAVE_FAIL_STASH_OK || a.message === SAVE_FAIL_STASH_UNSURE),
+      ),
+    ).toBe(false);
 
     forgetOpenFile(opened.id);
     forgetOpenFile(imported.id);

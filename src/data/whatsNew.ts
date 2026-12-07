@@ -12,6 +12,8 @@ export interface ReleaseNote {
 }
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  // WO-158 第 3 段（暫定，待九方審）
+  { version: '0.20.1', items: ['存檔沒成功時的提示更準確了'] },
   // WO-156（暫定，待九方審）
   {
     version: '0.20.0',
