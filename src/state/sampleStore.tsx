@@ -1692,43 +1692,93 @@ export function buildPromotedFileExtras(
 }
 
 /**
- * WO-122：排版復原快照只屬於目前開著的稿子；稿子換了（或被刪掉）就清掉，不跨稿保留。
+ * WO-158：每個動作都要在這張表分類，漏一個就型別檢查失敗、建置失敗。
+ * 頁首「還沒存成檔案」的標示靠它：動作改到稿子，就把那本稿標成未存、修訂號加 1。
+ * - 'project'：改稿。動作自帶 projectId，reduce 在動作生效後替那本稿標記。
+ * - 'active-project'：改稿，但動作不帶 projectId，標記目前開著的稿子。
+ * - 'self'：改稿，且 reduceBase 內部已自己標記；reduce 不能再標一次（會讓修訂號多加）。
+ * - 'none'：不改稿（畫面、清單、紀錄、存檔記錄這類）。
+ * 動作沒生效（reduceBase 回傳原狀態）時，任何分類都不標記。
  */
-const NON_TEXT_CONTENT_ACTIONS = new Set<Action['type']>([
-  'set-nodes',
-  'add-scene',
-  'set-progress',
-  'set-scene-summary',
-  'rename-book',
-  'set-book-goal',
-  'set-cards',
-  'update-card',
-  'set-card-categories',
-  'delete-card',
-  'restore-deleted-card',
-  'add-timeline-event',
-  'reorder-timeline',
-  'move-timeline-event',
-  'trash-add',
-  'trash-remove',
-  'trash-restore-deleted',
-  'trash-update-reason',
-  'trash-put-back',
-  'chapter-version-save-manual',
-  'chapter-version-save-auto-before-restore',
-  'chapter-version-update-note',
-  'chapter-version-discard',
-  'chapter-version-restore-discarded',
-]);
+export type ActionMark = 'project' | 'active-project' | 'self' | 'none';
+
+export const ACTION_MARK = {
+  // 清單與開檔：只動清單、畫面或目前開著哪本，稿子內容沒變
+  'dismiss-recent': 'none', // 只從最近清單拿掉
+  'remove-project': 'none', // 稿子已從裝置刪掉，整本資料移除；沒有稿子可標
+  'add-project': 'none', // 新稿剛建立，還沒有檔案可比對；既有行為不標
+  'note-started': 'none', // 補起算時間，屬紀錄
+  'import-text': 'none', // 匯入產生新稿，既有行為不標
+  'set-import-events': 'none', // 匯入紀錄
+  'set-export-events': 'none', // 匯出紀錄
+  'focus-project': 'none', // 切換目前開著的稿子
+  'attach-file': 'none', // 把檔案接進清單
+  'promote-stored': 'none', // 暫存稿升級成檔案稿，內容不變
+  'toast': 'none', // 只換提示訊息
+  // 位置與目錄：只記看到哪裡
+  'remember-place': 'none', // 記住章節與游標位置
+  'toggle': 'none', // 展開／收合目錄
+  // 正文
+  'commit-text': 'self', // reduceBase 內自己呼叫 withContentRevision（內容真的變了才標）
+  'format-apply': 'self', // 逐章走 commit-text，由它標記
+  'format-undo': 'self', // 逐章走 commit-text，由它標記
+  'format-clear': 'none', // 只清掉排版復原快照
+  'note-large': 'active-project', // 大量貼上／刪除次數寫進這本稿的紀錄
+  'add-duration': 'active-project', // 寫作時間寫進這本稿的紀錄
+  'set-goal': 'active-project', // 每日目標會寫進檔案
+  'set-tour-goal': 'none', // 導覽用的目標，刻意不改檔案欄位（見 reduceBase 註解）
+  'set-hour': 'none', // 一天結束時刻，只存在這個裝置的設定
+  // 章節與稿子本身
+  'set-nodes': 'project', // 章節樹
+  'add-scene': 'project', // 新增幕
+  'set-progress': 'project', // 章幕進度
+  'set-scene-summary': 'project', // 幕摘要
+  'rename-book': 'project', // 書名
+  'set-book-goal': 'project', // 全書目標
+  // 卡片、時間線
+  'set-cards': 'project', // 卡片清單
+  'update-card': 'project', // 改單張卡片
+  'set-card-categories': 'project', // 卡片分類
+  'delete-card': 'project', // 刪卡片
+  'restore-deleted-card': 'project', // 放回刪掉的卡片
+  'add-timeline-event': 'project', // 時間線新增事件
+  'reorder-timeline': 'project', // 時間線重排
+  'move-timeline-event': 'project', // 時間線移動事件
+  // 刪稿暫存區
+  'trash-add': 'project', // 刪掉的段落放進暫存區
+  'trash-remove': 'project', // 從暫存區移除
+  'trash-restore-deleted': 'project', // 放回被移除的暫存項目
+  'trash-update-reason': 'project', // 改暫存項目的原因
+  'trash-put-back': 'project', // 從暫存區放回正文
+  // 章節版本
+  'chapter-version-save-manual': 'project', // 手動存版本
+  'chapter-version-save-auto-before-restore': 'project', // 復原前自動存版本
+  'chapter-version-update-note': 'project', // 改版本備註
+  'chapter-version-discard': 'project', // 捨棄版本
+  'chapter-version-restore-discarded': 'project', // 復原被捨棄的版本
+  'chapter-version-restore-evicted': 'project', // WO-158 補：復原被清掉的版本，改了版本資料
+  'chapter-version-set-restore-undo': 'none', // 只記畫面上的復原快照
+  'chapter-version-clear-restore-undo': 'none', // 只清畫面上的復原快照
+  // 存檔記錄與檔名、書的身分：存檔流程自己的記帳，不算使用者改稿
+  'record-auto-save': 'none', // 記自動存檔時間
+  'record-manual-save': 'none', // 記手動存檔時間
+  'record-export': 'none', // 記匯出時間
+  'record-project-save': 'none', // 記整本存檔時間
+  'clear-dirty-after-file-save': 'none', // 存完把未存標示清掉，不能反過來再標
+  'set-filename': 'none', // 檔名
+  'defer-title-save': 'none', // 書名還沒寫進檔案的記號
+  'note-title-in-file': 'none', // 書名已寫進檔案的記號
+  'mark-book-meta-persisted': 'none', // 書的身分已寫進檔案的記號
+  'set-book-identity': 'none', // 書的身分記號
+} as const satisfies Record<Action['type'], ActionMark>;
 
 export function reduce(state: SampleState, action: Action): SampleState {
   let next = reduceBase(state, action);
   if (next !== state) {
-    if (NON_TEXT_CONTENT_ACTIONS.has(action.type) && 'projectId' in action) {
+    const mark: ActionMark = ACTION_MARK[action.type];
+    if (mark === 'project' && 'projectId' in action) {
       next = withContentRevision(next, action.projectId);
-    } else if (action.type === 'set-goal' && next.activeProjectId) {
-      next = withContentRevision(next, next.activeProjectId);
-    } else if ((action.type === 'note-large' || action.type === 'add-duration') && next.activeProjectId) {
+    } else if (mark === 'active-project' && next.activeProjectId) {
       next = withContentRevision(next, next.activeProjectId);
     }
   }
@@ -2627,8 +2677,12 @@ function reduceBase(state: SampleState, action: Action): SampleState {
         })),
       };
     }
-    default:
+    default: {
+      // 編譯期窮舉：新增動作型別卻沒在上面處理，這裡會型別錯誤。
+      const unhandled: never = action;
+      void unhandled;
       return state;
+    }
   }
 }
 
