@@ -87,8 +87,8 @@ describe('WO-145 返工 3：升版後第一次傳送的交回', () => {
 describe('WO-145 返工 3：新版 Service Worker 與接收頁設定', () => {
   const viteConfig = read('vite.config.ts');
 
-  it('新版 SW 立即接手並清掉舊快取，接收路徑排除在導覽後備之外', () => {
-    expect(viteConfig).toMatch(/skipWaiting:\s*true/);
+  it('清掉舊快取，接收路徑排除在導覽後備之外（WO-159：新版改成待命，不再立即接手）', () => {
+    expect(viteConfig).not.toMatch(/skipWaiting:\s*true/);
     expect(viteConfig).toMatch(/clientsClaim:\s*true/);
     expect(viteConfig).toMatch(/cleanupOutdatedCaches:\s*true/);
     expect(viteConfig).toMatch(/navigateFallbackDenylist:[^\n]*from-daily-write/);

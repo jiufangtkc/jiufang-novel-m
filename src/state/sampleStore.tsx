@@ -237,6 +237,7 @@ import { isBuiltinSampleBook } from '../domain/builtinSampleBook';
 import { navMemoryKey, readNavMemory } from './navMemory';
 import { dropUntouchedSamples } from './sampleCleanup';
 import { bookArchive, type ArchiveClient } from '../db/chapterArchive';
+import { appUpdateFlow, bindUpdateFlowDeps, swapToNewVersion, type StashOutcome } from '../pwa/updateFlow';
 import {
   forgetDeleted,
   type DeletedRecord,
@@ -5470,6 +5471,7 @@ export function SampleProvider({
         stashFailedRef.current = { ...stashFailedRef.current, [projectId]: false };
         setStashFailedById((prev) => (prev[projectId] ? { ...prev, [projectId]: false } : prev));
       }
+      appUpdateFlow.notifySaveSucceeded(); // WO-159：更新提示若在等重試，趁暫存成功再試一次
       return;
     }
     const wasFailed = Boolean(stashFailedRef.current[projectId]);
@@ -5910,6 +5912,57 @@ export function SampleProvider({
     return () => window.clearTimeout(timer);
   }, [state.toast]);
 
+  /**
+   * WO-159：「立刻暫存稿子」的暫存步驟。按鈕（stashDraft）與更新提示流程共用這一份，不複製貼上。
+   * 不跳 toast，由呼叫端決定；沒有開著的稿子回 'none'。
+   * recordManualSave：只有使用者按按鈕時才記「上次存檔」時間；更新流程自動暫存不記，
+   * 避免畫面的「上次存檔」與未存提醒被自動暫存誤導。
+   */
+  const stashActiveProject = useCallback(
+    async (options: { recordManualSave: boolean }): Promise<StashOutcome> => {
+      const latestState = stateRef.current;
+      const project = latestState.projects.find((item) => item.id === latestState.activeProjectId);
+      if (!project) return 'none';
+      try {
+        const { state: committedState, project: committedProject } = commitLiveDraft(
+          () => stateRef.current,
+          project.id,
+          dispatch,
+        );
+        const { key } = await snapshotManuscript(committedState, committedProject);
+        dispatch({
+          type: 'promote-stored',
+          projectId: project.id,
+          key,
+          filename: projectSaveFilename(committedProject.title, committedProject.filename),
+        });
+        if (options.recordManualSave) {
+          dispatch({ type: 'record-manual-save', projectId: project.id, atMs: Date.now() });
+        }
+        markStashResult(project.id, true, false);
+        return 'ok';
+      } catch {
+        markStashResult(project.id, false, false);
+        return 'failed';
+      }
+    },
+    [markStashResult],
+  );
+
+  // WO-159：把「暫存、等存檔、換版」交給更新提示流程；暫存不跳 toast，失敗時才用既有 STASH_FAIL 提示。
+  useEffect(
+    () =>
+      bindUpdateFlowDeps({
+        stash: () => stashActiveProject({ recordManualSave: false }),
+        inflightSave: () => fileSaveInflightRef.current?.promise ?? null,
+        swap: swapToNewVersion,
+        onApplyStashFailed: () => dispatch({ type: 'toast', message: STASH_FAIL }),
+        setTimer: (listener, ms) => window.setTimeout(listener, ms),
+        clearTimer: (handle) => window.clearTimeout(handle as number),
+      }),
+    [stashActiveProject],
+  );
+
   const actions = useMemo<SampleActions>(() => {
     const dispatchTrashAction = (
       projectId: string,
@@ -6276,29 +6329,9 @@ export function SampleProvider({
           isCancelled: options?.isCancelled,
         }),
       stashDraft: async () => {
-        const latestState = stateRef.current;
-        const project = latestState.projects.find((item) => item.id === latestState.activeProjectId);
-        if (!project) return;
-        try {
-          const { state: committedState, project: committedProject } = commitLiveDraft(
-            () => stateRef.current,
-            project.id,
-            dispatch,
-          );
-          const { key } = await snapshotManuscript(committedState, committedProject);
-          dispatch({
-            type: 'promote-stored',
-            projectId: project.id,
-            key,
-            filename: projectSaveFilename(committedProject.title, committedProject.filename),
-          });
-          dispatch({ type: 'record-manual-save', projectId: project.id, atMs: Date.now() });
-          markStashResult(project.id, true, false);
-          dispatch({ type: 'toast', message: '已暫存' });
-        } catch {
-          markStashResult(project.id, false, false);
-          dispatch({ type: 'toast', message: STASH_FAIL });
-        }
+        const outcome = await stashActiveProject({ recordManualSave: true });
+        if (outcome === 'ok') dispatch({ type: 'toast', message: '已暫存' });
+        else if (outcome === 'failed') dispatch({ type: 'toast', message: STASH_FAIL });
       },
       renameBook: (projectId, rawTitle) => {
         const project = state.projects.find((item) => item.id === projectId);
@@ -6459,7 +6492,7 @@ export function SampleProvider({
         dispatch({ type: 'toast', message });
       },
     };
-  }, [state]);
+  }, [state, stashActiveProject]);
 
   const achievementCount = countAchievements(state.schedule.settled);
   const isGlowing = glowing(state.schedule);

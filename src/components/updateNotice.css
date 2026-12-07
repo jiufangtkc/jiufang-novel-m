@@ -1,0 +1,59 @@
+/* WO-159：新版待命的更新提示。顏色、字級、陰影全沿用 .toast 與 .button 既有樣式，這裡只管定位與排版。
+   選擇器多寫一個 .toast，是為了不管 css 載入順序，都蓋過 .toast 本身的定位。 */
+.toast.update-notice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  z-index: 31;
+}
+/* 一般 toast 同時在顯示時，往上錯開一格，不疊在一起。 */
+.toast.update-notice.has-toast { bottom: calc(76px + var(--safe-bottom) + 64px); }
+/* 句號後才換行，不把「暫存」拆在兩行；至少留一句「稿子已暫存。」的寬度。 */
+.update-notice-text { flex: 1 1 auto; min-width: 6.5em; word-break: keep-all; }
+/* 三個選擇器是為了蓋過 .button.primary 的 flex: 1.15，按鈕只要剛好的寬度。 */
+.toast.update-notice .button { flex: 0 0 auto; min-width: 44px; padding: 0 12px; }
+
+@media (min-width: 1024px) {
+  .toast.update-notice { left: auto; right: 24px; max-width: 420px; }
+  .toast.update-notice.has-toast { bottom: 88px; }
+}
+
+/* 鍵盤開著（html.keyboard-open：手機直拿、中等、橫拿打字）：
+   標點符號列（.symbol-bar）在正文下方、鍵盤正上方，沒有高度變數可以算「它的正上方」，
+   而 .toast 的位置（離底 76px）正好落在符號列上，會擋住要點的符號。
+   所以這時改放畫面上方、頁首下方（沿用 .trash-corner-stack 的頁首下緣偏移 60px）。
+   提示仍在 app-shell 內，跟著 --vv-offset／--vv-height 的可見範圍走，不被鍵盤蓋住。
+   沒有鍵盤時的位置不變。 */
+html.keyboard-open .toast.update-notice,
+html.keyboard-open .toast.update-notice.has-toast {
+  top: calc(var(--safe-top, 0px) + 60px);
+  bottom: auto;
+  left: 16px;
+  right: 16px;
+  max-width: none;
+}
+/* 頁首多一列「上次存檔」提醒時比較高（同 .trash-corner-stack 的 92px）。 */
+html.keyboard-open:not(.landscape-writing) .app-shell:has(.topbar.has-save-reminder) .toast.update-notice {
+  top: calc(var(--safe-top, 0px) + 92px);
+}
+/* 手機橫拿（不論鍵盤開不開、是不是「橫拿打字」模式）：畫面只有約 390px 高，符號列與底部狀態列占在下緣，
+   .toast 的位置（離底 76px）一定落在符號列上，所以一律放上方、頁首下方（同 .trash-corner-stack 的 60px／92px）。
+   左右各內縮 72px，避開左側目錄／導覽與右側浮動鈕。 */
+html[data-layout="phone-landscape"] .toast.update-notice,
+html[data-layout="phone-landscape"] .toast.update-notice.has-toast {
+  top: calc(var(--safe-top, 0px) + 60px);
+  bottom: auto;
+  left: calc(72px + env(safe-area-inset-left, 0px));
+  right: calc(72px + env(safe-area-inset-right, 0px));
+  max-width: none;
+}
+html[data-layout="phone-landscape"]:not(.landscape-writing) .app-shell:has(.topbar.has-save-reminder, .topbar:has(.stale-save-reminder)) .toast.update-notice {
+  top: calc(var(--safe-top, 0px) + 92px);
+}
+/* 橫拿打字：頁首與導覽都收起來；左右各有 12px 邊、44px 寬的浮動鈕，所以左右各內縮 72px，貼上緣。 */
+html.landscape-writing .toast.update-notice,
+html.landscape-writing .toast.update-notice.has-toast {
+  top: calc(var(--safe-top, 0px) + 8px);
+  left: calc(72px + env(safe-area-inset-left, 0px));
+  right: calc(72px + env(safe-area-inset-right, 0px));
+}

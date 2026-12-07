@@ -4,6 +4,9 @@ import { registerSW } from 'virtual:pwa-register';
 import { App } from './App';
 import { DAILY_WRITE_PLACE_RETRY, DAILY_WRITE_PLACING, DAILY_WRITE_WAITING } from './copy/dailyWriteCopy';
 import { browserHandOffEnv, handOffToReceivePage } from './receive/handOff';
+import { browserColdStartSwapEnv, swapWaitingOnColdStart } from './pwa/coldStartSwap';
+import { browserSwapAndReloadEnv, swapAndReload } from './pwa/swapAndReload';
+import { appUpdateFlow, setUpdateSwap } from './pwa/updateFlow';
 import { initDeviceTheme } from './layout/deviceTheme';
 import { createIndexedDbInbox } from './receive/inbox';
 import {
@@ -19,7 +22,16 @@ import './styles/global.css';
 // WO-101：先讀這個裝置的主題並掛到 <html data-theme>，再畫畫面。
 initDeviceTheme();
 
-registerSW({ immediate: true });
+// WO-159：新版只在背景待命，不自己接手；有新版時通知更新提示流程，由使用者按「現在更新」才換版。
+const updateSW = registerSW({
+  immediate: true,
+  onNeedRefresh: () => appUpdateFlow.notifyNeedRefresh(),
+  // 重新載入一律由我們的 swapAndReload 在使用者自己按「現在更新」時做。不傳的話，vite-plugin-pwa 會在
+  // 「別的分頁換版」時讓這個分頁自己 reload，寫作中的分頁就被打斷；這裡什麼都不做，其他分頁換版後這頁留在舊畫面。
+  onNeedReload: () => {},
+});
+// updateSW(true) 不一定會幫忙重新載入（瀏覽器自己偵測到的更新就不會），所以接手後由我們自己重新載入。
+setUpdateSwap(() => swapAndReload(browserSwapAndReloadEnv(() => updateSW(true))));
 
 const root = document.getElementById('root');
 if (!root) throw new Error('找不到根節點');
@@ -54,12 +66,16 @@ async function consumeDailyWriteTransfer(): Promise<void> {
 if (handedOff) {
   rootElement.textContent = DAILY_WRITE_WAITING;
 } else {
-  void consumeDailyWriteTransfer().then(() => {
-    rootElement.textContent = '';
-    createRoot(rootElement).render(
-      <StrictMode>
-        <App />
-      </StrictMode>,
-    );
+  // WO-159：冷啟動時若已有待命的新版，先換上再畫畫面（出任何狀況都略過，照常畫）。
+  void swapWaitingOnColdStart(browserColdStartSwapEnv()).then((reloading) => {
+    if (reloading) return;
+    void consumeDailyWriteTransfer().then(() => {
+      rootElement.textContent = '';
+      createRoot(rootElement).render(
+        <StrictMode>
+          <App />
+        </StrictMode>,
+      );
+    });
   });
 }
