@@ -114,7 +114,7 @@ export default defineConfig({
     react(),
     themeManifests(),
     VitePWA({
-      registerType: 'autoUpdate',
+      registerType: 'prompt',
       includeAssets: ['favicon.png', 'apple-touch-icon.png', 'fonts/OFL.txt', 'fonts/來源說明.txt'],
       manifest: baseManifest,
       workbox: {
@@ -130,9 +130,9 @@ export default defineConfig({
           '**/icon-1024.png',
         ],
         maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
-        // WO-145 返工：新版 Service Worker 裝好就立刻接手所有已開啟的頁面，
-        // 讓已安裝 0.11.0 的使用者更新後，接收路徑盡快走新版的 denylist（走網路取薄接收頁）。
-        skipWaiting: true,
+        // WO-159：新版裝好後待命，不自己接手（不設 skipWaiting），避免開著的畫面被突然重新整理。
+        // 使用者按「現在更新」時才由頁面送 SKIP_WAITING；沒按的話，下次冷啟動在畫面渲染前換版（src/pwa/coldStartSwap.ts）。
+        // clientsClaim 只影響「第一次安裝後頁面立刻被接管」，與更新無關，所以保留。
         clientsClaim: true,
         cleanupOutdatedCaches: true,
         navigateFallback: '/index.html',

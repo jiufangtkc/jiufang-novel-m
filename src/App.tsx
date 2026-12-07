@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { DailyWriteArrival } from './components/DailyWriteArrival';
 import { Toast } from './components/Toast';
+import { UpdateNotice } from './components/UpdateNotice';
 import { LayoutProvider } from './layout';
 import { HomeScreen } from './screens/HomeScreen';
 import { CardsScreen } from './screens/CardsScreen';
@@ -63,6 +64,7 @@ export function App() {
                 </Route>
               </Routes>
               <Toast />
+              <UpdateNotice />
             </div>
             <WhatsNewLayer />
           </WhatsNewProvider>
