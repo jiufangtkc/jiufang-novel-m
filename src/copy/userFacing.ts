@@ -768,7 +768,7 @@ export const SAVE_CONFLICT_BADGE = '檔案已被外部更新';
 export const SAVE_CONFLICT_ARIA = '原本的檔案已在別處更新，點一下另存專案';
 export const SAVE_CONFLICT_TOAST = '原本的檔案已在別處更新，已先暫停覆蓋。請改按「另存專案」保留這份稿件';
 
-// WO-133 中-4(c)（暫定，待九方審）：另存交付結果與裝置暫存狀態分流提示。
+// WO-133 中-4(c)：另存交付結果與裝置暫存狀態分流提示。分享句「已交給分享選單，請確認已存到想放的位置」為九方 2026-12-05 定案，一字不改；同段其餘各句仍暫定，待九方審。
 export const SAVE_HANDED_OFF_SHARE_TOAST = '已交給分享選單，請確認已存到想放的位置';
 export const SAVE_HANDED_OFF_DOWNLOAD_TOAST = '已開始下載，請自行放到想放的位置';
 export const SAVE_AS_LOCAL_STASH_FAIL = '檔案已另存，但這個裝置的暫存沒更新';
