@@ -1,5 +1,6 @@
 import type { FileCard } from '../db/projectFile';
 import { CATEGORY_TIMELINE, isHiddenCategory } from './cardCategories';
+import { DUPLICATE_CARD_TITLE_SUFFIX } from '../copy/cardEditCopy';
 
 export const DEFAULT_CARD_COLOR = '#3C3F41';
 export const CARD_COLOR_REGEX = /^#[0-9a-fA-F]{6}$/;
@@ -579,6 +580,39 @@ function applySiblingOrder(
       sort_order: nextOrder,
     };
   });
+}
+
+export interface DuplicateCardResult {
+  cards: FileCard[];
+  /** 找不到或不可複製（隱藏分類）時為 null。 */
+  newCardId: string | null;
+}
+
+/**
+ * WO-161（九方 2026-12-09 核准）：複製一張卡片。
+ * - 只複製這一張，子卡片不複製。
+ * - 新卡片緊接在原卡片後面（同分類、同上層），只重排該同層的 sort_order。
+ * - 標題不是空白時加「（副本）」；其他欄位照抄，extraColumns 淺層複製。
+ * - 不修改傳入的陣列與物件；不在該同層的卡片物件參照不變。
+ */
+export function duplicateCard(cards: readonly FileCard[], cardId: string): DuplicateCardResult {
+  const source = cards.find((c) => c.id === cardId);
+  if (!source || isHiddenCategory(source.category)) {
+    return { cards: [...cards], newCardId: null };
+  }
+
+  const id = generateCardId(cards.map((c) => c.id));
+  const copy: FileCard = {
+    ...source,
+    id,
+    title: source.title.trim() !== '' ? `${source.title}${DUPLICATE_CARD_TITLE_SUFFIX}` : source.title,
+    ...(source.extraColumns ? { extraColumns: { ...source.extraColumns } } : {}),
+  };
+
+  const siblings = getOrderedSiblings(cards, source.category, source.parent_id ?? null);
+  const at = siblings.findIndex((c) => c.id === source.id);
+  const ordered = [...siblings.slice(0, at + 1), copy, ...siblings.slice(at + 1)];
+  return { cards: applySiblingOrder([...cards, copy], ordered), newCardId: id };
 }
 
 /**

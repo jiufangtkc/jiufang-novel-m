@@ -36,6 +36,7 @@ import {
   CONFIRM_DELETE_BUTTON,
   DELETED_CARDS_TITLE,
   DELETE_CARD_BUTTON,
+  DUPLICATE_CARD_BUTTON,
   deleteCardQuestion,
   deleteSubcardsImpact,
   deletedCardsListHint,
@@ -76,7 +77,7 @@ import {
   resolveVisibleCategories,
   type ResolvedCategoryItem,
 } from '../domain/cardCategories';
-import { addCard, addSubCard } from '../domain/cardOps';
+import { addCard, addSubCard, duplicateCard } from '../domain/cardOps';
 import { findQuickIdeaCategory } from '../domain/quickIdea';
 import {
   QUICK_IDEA_CATEGORY_LIST_HINT,
@@ -571,6 +572,23 @@ function CardsScreenBody(props: CardsScreenProps) {
     setSavedNotice(undefined);
     setShowCardMenu(false);
     dispatch({ type: 'SELECT_CARD', cardId: newCard.id });
+  };
+
+  // WO-161（九方 2026-12-09 核准）：只複製這一張，打開新卡片並停在預覽。
+  const handleDuplicateCard = (cardId: string) => {
+    if (!projectId) return;
+    const source = rawProjectCards.find((c) => c.id === cardId);
+    const { cards: nextCards, newCardId } = duplicateCard(rawProjectCards, cardId);
+    if (!source || !newCardId) return;
+    actions.setCards(projectId, nextCards);
+    if (source.parent_id && collapsedIds.has(source.parent_id)) {
+      dispatch({ type: 'TOGGLE_COLLAPSE', cardId: source.parent_id });
+    }
+    setEditorMode('preview');
+    setPickingColor(false);
+    setSavedNotice(undefined);
+    setShowCardMenu(false);
+    dispatch({ type: 'SELECT_CARD', cardId: newCardId });
   };
 
   const renderAddCardButton = (testId = 'add-card-btn') => (
@@ -1072,6 +1090,14 @@ function CardsScreenBody(props: CardsScreenProps) {
             data-testid="card-menu-add-subcard-btn"
           >
             <span>{ADD_SUBCARD_BUTTON}</span>
+          </button>
+          <button
+            type="button"
+            className="card-action-sheet-item"
+            onClick={() => handleDuplicateCard(currentCard.id)}
+            data-testid="card-menu-duplicate-btn"
+          >
+            <span>{DUPLICATE_CARD_BUTTON}</span>
           </button>
           <button
             type="button"

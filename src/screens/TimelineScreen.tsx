@@ -10,6 +10,7 @@ import {
   ADD_SUBCARD_BUTTON,
   CONFIRM_DELETE_BUTTON,
   DELETE_CARD_BUTTON,
+  DUPLICATE_CARD_BUTTON,
   EDIT_CARD_CANCEL,
   EDIT_CARD_MORE,
   KEEP_CARD_BUTTON,
@@ -42,7 +43,7 @@ import { deletedFromCard, type DeletedCardRecord } from '../domain/cardArchive';
 import { isBuiltinSampleBook } from '../domain/builtinSampleBook';
 import { CATEGORY_TIMELINE } from '../domain/cardCategories';
 import { DEFAULT_CARD_COLOR, formatCardColorForSave } from '../domain/cardColors';
-import { addSubCard } from '../domain/cardOps';
+import { addSubCard, duplicateCard } from '../domain/cardOps';
 import {
   buildTimelineModel,
   moveTimelineCardByDelta,
@@ -324,6 +325,19 @@ function TimelineScreenBody(props: TimelineScreenProps) {
     setShowCardMenu(false);
   };
 
+  // WO-161（九方 2026-12-09 核准）：只複製這一張，打開新卡片並停在預覽。
+  const handleDuplicateCard = (cardId: string) => {
+    if (!projectId) return;
+    const { cards: nextCards, newCardId } = duplicateCard(rawProjectCards, cardId);
+    if (!newCardId) return;
+    actions.setCards(projectId, nextCards);
+    setSelectedCardId(newCardId);
+    setEditorMode('preview');
+    setPickingColor(false);
+    setSavedNotice(undefined);
+    setShowCardMenu(false);
+  };
+
   const handleMoveByDrop = (dragId: string, drop: TimelineDropTarget): boolean => {
     if (!projectId) return false;
     const beforeIds = model.storyEvents.map((e) => e.id);
@@ -534,6 +548,14 @@ function TimelineScreenBody(props: TimelineScreenProps) {
             data-testid="card-menu-add-subcard-btn"
           >
             <span>{ADD_SUBCARD_BUTTON}</span>
+          </button>
+          <button
+            type="button"
+            className="card-action-sheet-item"
+            onClick={() => handleDuplicateCard(currentCard.id)}
+            data-testid="card-menu-duplicate-btn"
+          >
+            <span>{DUPLICATE_CARD_BUTTON}</span>
           </button>
           <button
             type="button"
