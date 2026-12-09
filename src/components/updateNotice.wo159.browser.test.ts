@@ -33,6 +33,8 @@ const MIME = {
 
 const STUB_SOURCE = `
 export function registerSW(options) {
+  // WO-164：swapAndReload 會先問有沒有等待中的新版；這個 stub 假裝有，才會照舊呼叫 updateSW。
+  if (navigator.serviceWorker) navigator.serviceWorker.getRegistration = async () => ({ waiting: {} });
   let last = '';
   setInterval(() => {
     const match = document.cookie.match(/(?:^|; )wo159_need=([^;]*)/);
