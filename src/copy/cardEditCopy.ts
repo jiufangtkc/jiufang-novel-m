@@ -26,6 +26,9 @@ export const CARD_COLOR_HEX_INVALID = '請輸入 # 開頭的 6 碼色碼（例�
 
 export const ADD_CARD_BUTTON = '新增卡片';
 export const ADD_SUBCARD_BUTTON = '新增子卡片';
+// WO-161（九方 2026-12-09 核准）
+export const DUPLICATE_CARD_BUTTON = '複製這張卡片';
+export const DUPLICATE_CARD_TITLE_SUFFIX = '（副本）';
 export const DELETE_CARD_BUTTON = '刪除卡片';
 export const CONFIRM_DELETE_BUTTON = '刪除';
 export const KEEP_CARD_BUTTON = '留著';
