@@ -12,6 +12,8 @@ export interface ReleaseNote {
 }
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  // WO-164（暫定，待九方審）
+  { version: '0.20.4', items: ['修好按「現在更新」有時沒有反應的問題'] },
   // WO-161（九方 2026-12-09 核准）
   { version: '0.20.3', items: ['資料集的卡片可以複製一份來改'] },
   // WO-159（暫定，待九方審）

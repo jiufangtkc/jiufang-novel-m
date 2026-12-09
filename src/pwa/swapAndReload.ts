@@ -1,65 +1,66 @@
 /**
- * WO-159：「現在更新」真正換版並重新載入。
+ * WO-164：「現在更新」真正換版並重新載入（修正 WO-159 的洞）。
  *
- * vite-plugin-pwa 的 updateSW(true) 只有在 workbox 認定這次更新是「isUpdate」時才會幫忙重新載入；
- * 瀏覽器自己偵測到的更新（不是這個頁面用 workbox 觸發的）不是 isUpdate，新版接手了卻不重新載入，
- * 畫面就停在舊程式碼上（真實 Service Worker 測試 (d) 實測重現）。
- * 所以這裡自己等「接手」事件再重新載入一次。
+ * 舊做法只在「這個分頁自己送出換版、等到接手事件」時才重新載入。
+ * 但新版可能已被別的分頁換上（別的分頁按了更新，或別的分頁冷啟動時自動換版），
+ * 這個分頁手上沒有「等待中的新版」可叫醒，也不會有接手事件，按了沒有任何反應，提示也不會消失。
  *
- * 等了一陣子還沒接手：**不重新載入**（重載到仍是舊版的頁面沒有意義），只讓 promise 以錯誤結束，
- * 更新流程因此解除忙碌、按鈕恢復可按、提示保留，使用者可以再按一次。
- * 但接手事件之後才來（含逾時之後）仍然重新載入一次，因為那是我們自己要求的換版。
- * 換版要求本身失敗時，就忽略之後的接手事件（可能是別的分頁造成的），不重新載入。
+ * 現在：
+ * 1. 按下後先看有沒有等待中的新版；沒有（已被換上）就直接重新載入，不送換版要求。
+ * 2. 有的話先掛接手監聽，再送換版要求；接手事件來了就重新載入。
+ * 3. 保險：送出後 SWAP_FALLBACK_RELOAD_MS 內沒接手，就直接重新載入。
+ *    重新載入後若新版仍在待命，冷啟動換版（coldStartSwap）會在畫面渲染前把它換上來。
+ * 同一次嘗試最多重新載入一次；稿子在呼叫這裡之前已由更新流程暫存成功。
+ * 這反轉了 WO-159「等不到接手就不重載」的取捨：重載到仍是舊版的頁面，最壞是提示再出現一次，不會損失稿子。
  */
-/** 等多久還沒接手，就讓按鈕恢復可按（不重新載入）。 */
-export const SWAP_WAIT_TAKEOVER_MS = 4000;
-export const SWAP_TIMEOUT_MESSAGE = 'swap-timeout';
+/** 送出換版要求後，等多久還沒接手，就直接重新載入。 */
+export const SWAP_FALLBACK_RELOAD_MS = 2500;
 
 export interface SwapAndReloadEnv {
   /** 送出換版要求（updateSW(true)）。 */
   requestSwap: () => Promise<void>;
+  /** 目前有沒有等待中的新版；false ＝ 新版已被別的分頁換上，或根本沒有待命版。 */
+  hasWaiting: () => Promise<boolean>;
   /** 註冊「接手」事件，只觸發一次。 */
   onceControllerChange: (listener: () => void) => void;
   reload: () => void;
   setTimer: (listener: () => void, ms: number) => unknown;
 }
 
-/**
- * 最近一次嘗試的編號。逾時後使用者可以再按一次，前一次嘗試留下的接手監聽器就作廢（交給最新的一次），
- * 這樣同一次接手事件只會重載一次。
- */
+/** 最近一次嘗試的編號；舊嘗試留下的監聽器與計時作廢，同一次換版只重載一次。 */
 let latestAttempt = 0;
 
-/**
- * 回傳的 promise 等到「實際重新載入」才完成：從按下「現在更新」到頁面重載，更新流程都保持忙碌、
- * 按鈕維持 disabled。換版要求失敗或逾時沒接手，promise 失敗（解除忙碌）。
- */
+/** 回傳的 promise 等到「實際重新載入」才完成，期間更新流程保持忙碌、按鈕維持 disabled。 */
 export function swapAndReload(env: SwapAndReloadEnv): Promise<void> {
   latestAttempt += 1;
   const attempt = latestAttempt;
-  return new Promise<void>((resolve, reject) => {
-    let settled = false;
-    let requestFailed = false;
+  return new Promise<void>((resolve) => {
     let reloaded = false;
-    const fail = (error: unknown) => {
-      if (settled) return;
-      settled = true;
-      reject(error);
-    };
-    env.onceControllerChange(() => {
-      if (attempt !== latestAttempt || requestFailed || reloaded) return;
+    const reloadOnce = () => {
+      if (attempt !== latestAttempt || reloaded) return;
       reloaded = true;
       env.reload();
-      if (!settled) {
-        settled = true;
-        resolve();
+      resolve();
+    };
+    env.onceControllerChange(reloadOnce);
+    env.setTimer(reloadOnce, SWAP_FALLBACK_RELOAD_MS);
+    void (async () => {
+      let waiting = true;
+      try {
+        waiting = await env.hasWaiting();
+      } catch {
+        waiting = true;
       }
-    });
-    env.setTimer(() => fail(new Error(SWAP_TIMEOUT_MESSAGE)), SWAP_WAIT_TAKEOVER_MS);
-    env.requestSwap().catch((error: unknown) => {
-      requestFailed = true;
-      fail(error);
-    });
+      if (!waiting) {
+        reloadOnce();
+        return;
+      }
+      try {
+        await env.requestSwap();
+      } catch {
+        // 換版要求失敗：不另外處理，等保險計時重新載入。
+      }
+    })();
   });
 }
 
@@ -67,6 +68,10 @@ export function browserSwapAndReloadEnv(requestSwap: () => Promise<void>): SwapA
   const sw = typeof navigator === 'undefined' ? undefined : navigator.serviceWorker;
   return {
     requestSwap,
+    hasWaiting: async () => {
+      const registration = await sw?.getRegistration();
+      return Boolean(registration?.waiting);
+    },
     onceControllerChange: (listener) => {
       sw?.addEventListener('controllerchange', listener, { once: true });
     },
