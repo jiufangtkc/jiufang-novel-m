@@ -12,6 +12,8 @@ export interface ReleaseNote {
 }
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  // WO-162（定稿）
+  { version: '0.21.0', items: ['整理目錄時可以一次勾好幾章或幾幕，一起移動或刪除'] },
   // WO-164（暫定，待九方審）
   { version: '0.20.4', items: ['修好按「現在更新」有時沒有反應的問題'] },
   // WO-161（九方 2026-12-09 核准）

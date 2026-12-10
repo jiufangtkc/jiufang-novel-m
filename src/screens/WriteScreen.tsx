@@ -33,6 +33,18 @@ import {
   type ChapterVersion,
   type DeletedRecord,
 } from '../domain/chapterVersions';
+import {
+  collapsedAbove,
+  deletedRecordsFor,
+  moveNodesTo,
+  placesOf,
+  redirectAfterDelete,
+  withoutNodes,
+  type MoveDestination,
+} from '../domain/chapterMulti';
+import { MULTI_ENTER, MULTI_MOVE_TITLE, multiDeletedToast, multiMovedToast } from '../copy/treeMultiCopy';
+import { TreeMultiDeleteConfirm, TreeMultiDock, TreeMultiMoveList } from './TreeMultiDock';
+import { useTreeMulti, type ScreenMultiLevel } from './useTreeMulti';
 import { createScene } from '../domain/outline';
 import { PROGRESS_ORDER, progressLabel } from '../domain/labels';
 import { findNode, updateNode, type ChapterNode } from '../data/demo';
@@ -127,7 +139,16 @@ import { reduceDrag, type DragState } from './dragSession';
 import { useBookArchive } from './useBookArchive';
 import { countWords } from '../domain/wordCount';
 
-type UndoBar = { text: string; token: number; deleted?: DeletedRecord; structure?: StructureChange };
+type UndoBar = {
+  text: string;
+  token: number;
+  deleted?: DeletedRecord;
+  structure?: StructureChange;
+  /** WO-162：整批刪除的紀錄（依目錄順序）。 */
+  deletedMany?: DeletedRecord[];
+  /** WO-162：多選的提示列浮在目錄最下面，不另佔一列。 */
+  floating?: boolean;
+};
 type RenameIntent = 'stay' | 'write';
 type MenuKind = 'short' | 'full' | 'more' | 'progress' | 'volume';
 
@@ -170,10 +191,14 @@ export function WriteScreen() {
   // 目錄若是浮在正文上暫時打開的，選好章就收起來，讓出整個正文
   // WO-148：只有「真的換章」才收；重新掛載（例如從檔案頁回來）第一次執行前後章相同，不收。
   const previousChapterRef = useRef(chapterId);
+  // WO-162：整批刪掉正在看的章而跳章時，目錄留著，「復原」才按得到。
+  const keepTreeOpenRef = useRef(false);
   useEffect(() => {
     const previous = previousChapterRef.current;
     previousChapterRef.current = chapterId;
-    if (shouldCloseOverlayOnChapterChange(previous, chapterId, panelOverlay === 'left')) closePanel('left');
+    const keepTreeOpen = keepTreeOpenRef.current;
+    keepTreeOpenRef.current = false;
+    if (shouldCloseOverlayOnChapterChange(previous, chapterId, panelOverlay === 'left') && !keepTreeOpen) closePanel('left');
     // 只在換章時處理
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chapterId]);
@@ -189,6 +214,7 @@ export function WriteScreen() {
   const nodesRef = useRef<ChapterNode[]>(project?.nodes ?? []);
   const [organizing, setOrganizing] = useState(false);
   const [pickedId, setPickedId] = useState<string | null>(null);
+  const multi = useTreeMulti(project?.nodes ?? []);
   const [menu, setMenu] = useState<{ id: string; kind: MenuKind } | null>(null);
   const [renameId, setRenameId] = useState<string | null>(null);
   const [inlineId, setInlineId] = useState<string | null>(null);
@@ -423,6 +449,7 @@ export function WriteScreen() {
         undoAction.current();
         return;
       }
+      if (multi.active) return;
       // WO-124：復原照常；焦點在目錄內的新增按鈕時，才不拿節點快捷鍵（F2、Delete、Alt+方向）去動別的節點。
       if (target instanceof Element && target.closest('.tree-inline-add')) return;
       const id = pickedId ?? highlightId;
@@ -485,7 +512,7 @@ export function WriteScreen() {
   function commit(
     next: ChapterNode[] | null,
     bar: string | null,
-    extra?: { deleted?: DeletedRecord | null; structure?: StructureChange },
+    extra?: Pick<UndoBar, 'structure' | 'deletedMany' | 'floating'> & { deleted?: DeletedRecord | null },
   ) {
     if (!next) return;
     if (bar) {
@@ -494,6 +521,8 @@ export function WriteScreen() {
         token: Date.now(),
         deleted: extra?.deleted ?? undefined,
         structure: extra?.structure,
+        deletedMany: extra?.deletedMany,
+        floating: extra?.floating,
       });
     } else setUndo(null);
     actions.setNodes(book.id, next);
@@ -501,7 +530,16 @@ export function WriteScreen() {
 
   async function undoNow() {
     if (!undo) return;
+    // WO-162：整批復原前，先把正文框的字照平常打字送出（字數才會入帳），再改目錄。
+    if (undo.deletedMany || undo.structure?.kind === 'move-many') flushLiveDraftNow();
     const current = liveNodes();
+    if (undo.deletedMany) {
+      const records = undo.deletedMany;
+      setUndo(null);
+      pendingScroll.current = records[0]!.node.id;
+      await actions.restoreDeletedChapters(book.id, records, current);
+      return;
+    }
     if (undo.deleted) {
       const deleted = undo.deleted;
       if (restoringDeletedIdsRef.current.has(deleted.id)) return;
@@ -567,6 +605,45 @@ export function WriteScreen() {
         navigate(`/p/${book.id}/write`);
       }
     }
+  }
+
+  function moveChecked(destination: MoveDestination) {
+    const next = moveNodesTo(book.nodes, multi.ids, destination);
+    multi.openSheet(null);
+    // 沒有任何位置變動時回傳的就是原本那些節點，不顯示「已移動」。
+    if (!next || next.every((node, index) => node === book.nodes[index])) return;
+    commit(next, multiMovedToast(multi.ids.length, multi.level), {
+      structure: { kind: 'move-many', items: placesOf(book.nodes, multi.ids) },
+      floating: true,
+    });
+    multi.clear();
+  }
+
+  function removeChecked() {
+    // 剛打的字先入帳；之後的目錄要用併入正文框的那一份，不能拿舊的蓋回去。
+    flushLiveDraftNow();
+    const current = liveNodes();
+    const next = withoutNodes(current, multi.ids);
+    if (!next) return;
+    const when = Date.now();
+    const records = deletedRecordsFor(current, multi.ids, when, getProjectCards(state, book.id));
+    const redirect = chapterId ? redirectAfterDelete(current, next, chapterId) : null;
+    void updateArchive(
+      (current) =>
+        records.reduceRight((acc, record) => archiveDeletion(acc, record, versionsForNode(record.node, when)), current),
+      'delete',
+    );
+    commit(next, multiDeletedToast(records.length, multi.level), { deletedMany: records, floating: true });
+    multi.clear();
+    if (!redirect) return;
+    keepTreeOpenRef.current = true;
+    navigate(redirect.chapterId ? `/p/${book.id}/write/${redirect.chapterId}` : `/p/${book.id}/write`);
+  }
+
+  function changeMultiLevel(level: ScreenMultiLevel) {
+    multi.setLevel(level);
+    // 切到幕：有幕的章（和它的卷）展開。展開收合不算改稿。
+    if (level === 'scene') for (const id of collapsedAbove(book.nodes, level)) actions.toggleNode(book.id, id);
   }
 
   function finishRename(id: string, title: string, intent: RenameIntent) {
@@ -808,6 +885,7 @@ export function WriteScreen() {
               data-testid="organize-done"
               onClick={() => {
                 setOrganizing(false);
+                multi.exit();
                 if (organizeFromOutline) {
                   setOrganizeFromOutline(false);
                   chooseLeftTab('outline');
@@ -922,6 +1000,7 @@ export function WriteScreen() {
               setPickedId(id);
               setInlineId(id);
             }}
+            multi={showOrganize && multi.active ? multi.treeProps : undefined}
             inlineAdd={{
               onAddVolume: () => addVolume(null),
               onAddChapter: addChapterInVolume,
@@ -935,19 +1014,31 @@ export function WriteScreen() {
           ) : null}
         </div>
         {undo && !searchInLeft ? (
-          <div className="undo-bar" data-testid="tree-undo" key={undo.token}>
-            <span>{undo.text}</span>
-            <button
-              type="button"
-              data-testid="tree-undo-btn"
-              onClick={undoNow}
-            >
-              {TREE_UNDO}
-            </button>
-            <span className="undo-meter" />
+          <div className={undo.floating ? 'undo-slot is-floating' : 'undo-slot'} key={undo.token}>
+            <div className="undo-bar" data-testid="tree-undo">
+              <span>{undo.text}</span>
+              <button
+                type="button"
+                data-testid="tree-undo-btn"
+                onClick={undoNow}
+              >
+                {TREE_UNDO}
+              </button>
+              <span className="undo-meter" />
+            </div>
           </div>
         ) : null}
-        {searchInLeft ? null : showOrganize ? (
+        {searchInLeft ? null : showOrganize && multi.active ? (
+          <TreeMultiDock
+            level={multi.level}
+            count={multi.ids.length}
+            hasScenes={multi.hasScenes}
+            onLevel={changeMultiLevel}
+            onMove={() => multi.openSheet('move')}
+            onDelete={() => multi.openSheet('delete')}
+            onEnd={multi.exit}
+          />
+        ) : showOrganize ? (
           <div className="organize-dock">
             <p className="hint">{picked ? treeSelectedHint(picked.title) : TREE_DRAG_HINT}</p>
             <div className="organize-actions">
@@ -966,6 +1057,17 @@ export function WriteScreen() {
               </button>
               <button type="button" disabled={!picked} onClick={() => picked && setMenu({ id: picked.id, kind: 'more' })}>
                 {TREE_MORE}
+              </button>
+              <button
+                type="button"
+                className="organize-multi"
+                data-testid="organize-multi"
+                onClick={() => {
+                  setPickedId(null);
+                  multi.enter();
+                }}
+              >
+                {MULTI_ENTER}
               </button>
             </div>
           </div>
@@ -1264,6 +1366,24 @@ export function WriteScreen() {
             </div>
           </div>
         </div>
+      ) : null}
+
+      {multi.active && multi.sheet === 'move' && multi.ids.length > 0 ? (
+        <Sheet title={MULTI_MOVE_TITLE} testId="multi-move-menu" closeOnEscape onClose={() => multi.openSheet(null)}>
+          <TreeMultiMoveList nodes={book.nodes} level={multi.level} checked={multi.treeProps.checked} onPick={moveChecked} />
+        </Sheet>
+      ) : null}
+
+      {multi.active && multi.sheet === 'delete' && multi.ids.length > 0 ? (
+        <TreeMultiDeleteConfirm
+          nodes={liveNodes()}
+          level={multi.level}
+          ids={multi.ids}
+          archivePersistOk={archivePersistOk}
+          desktop={desktop}
+          onDelete={removeChecked}
+          onKeep={() => multi.openSheet(null)}
+        />
       ) : null}
 
       {versionFor ? (

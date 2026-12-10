@@ -319,7 +319,7 @@ export function neighborChapterId(nodes: readonly ChapterNode[], id: string, del
   return files[index + delta]?.id ?? null;
 }
 
-function appendRecovered(nodes: readonly ChapterNode[], node: ChapterNode): ChapterNode[] {
+export function appendRecovered(nodes: readonly ChapterNode[], node: ChapterNode): ChapterNode[] {
   if (node.type === 'scene') {
     const files = writingOrder(nodes).filter((item) => item.type === 'file');
     const last = files[files.length - 1];
