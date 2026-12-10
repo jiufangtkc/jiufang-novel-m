@@ -135,6 +135,8 @@ export function versionBookEvictedHint(count: number): string {
   return `已存成新版本，並清掉 ${formatInteger(count)} 份最舊、沒有備註的舊版。`;
 }
 
+export const UNTITLED_CHAPTER = '未命名章節';
+
 /** 確認畫面每一列＝每一份將清掉的版本：章名與它自己的時間（章名空白時以「未命名章節」代替）。 */
 export function versionBookEvictionLine(
   chapterTitle: string,
@@ -144,7 +146,7 @@ export function versionBookEvictionLine(
   note = '',
 ): string {
   const trimmed = String(chapterTitle).trim();
-  const title = trimmed === '' ? '未命名章節' : trimmed;
+  const title = trimmed === '' ? UNTITLED_CHAPTER : trimmed;
   // 返工 2：同一分鐘存下的兩份也要認得出來——加上「第 N 份」序號、各自字數與備註（時間由呼叫端帶到秒）。
   const prefix = index > 0 ? `第 ${formatInteger(index)} 份　` : '';
   const wordPart = words >= 0 ? `・${formatInteger(words)} 字` : '';

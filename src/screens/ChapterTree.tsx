@@ -12,6 +12,13 @@ import {
 import { commitInlineChapterTitle, type TitleEditVia } from '../domain/bookTitle';
 import { progressLabel } from '../domain/labels';
 import { decideEnterKey } from '../editor/enterGuard';
+import {
+  MULTI_NO_SCENE_IN_CHAPTER,
+  multiCheckAria,
+  multiCheckGroupAria,
+  multiGroupCount,
+} from '../copy/treeMultiCopy';
+import type { MultiLevel } from '../domain/chapterMulti';
 import { useLayout } from '../layout';
 import { focusTitleInput } from './titleCaret';
 import { inlineAddKindFor, isNodeExpanded, showsChildList, type InlineAddKind } from './treeInlineAdd';
@@ -41,6 +48,17 @@ type TreeHandlers = {
   onInlineRename: (id: string) => void;
   /** 目錄樹內的新增行回呼；沒給就不畫新增行。 */
   inlineAdd?: InlineAddHandlers;
+  /** WO-162：多選中才給；沒給就是原本的目錄。 */
+  multi?: TreeMultiProps;
+};
+
+export type TreeMultiProps = {
+  /** 畫面目前只開放章、幕。 */
+  level: Exclude<MultiLevel, 'volume'>;
+  checked: ReadonlySet<string>;
+  onToggle: (id: string) => void;
+  onToggleGroup: (parentId: string) => void;
+  groupState: (parentId: string) => { checked: number; total: number };
 };
 
 export type InlineAddHandlers = {
@@ -76,6 +94,7 @@ export function ChapterTree({
   onDismissInline,
   onInlineRename,
   inlineAdd,
+  multi,
   parent = null,
 }: TreeHandlers & { nodes: readonly ChapterNode[]; parent?: ChapterNode | null }) {
   const addKind = inlineAdd ? inlineAddKindFor(parent, organizing) : null;
@@ -104,6 +123,7 @@ export function ChapterTree({
               onCancelRename={onCancelRename}
               onDismissInline={onDismissInline}
               onInlineRename={onInlineRename}
+              multi={multi}
             />
             {showsChildList(node, organizing || !inlineAdd) && (
               <ChapterTree
@@ -127,6 +147,7 @@ export function ChapterTree({
                 onDismissInline={onDismissInline}
                 onInlineRename={onInlineRename}
                 inlineAdd={inlineAdd}
+                multi={multi}
                 parent={node}
               />
             )}
@@ -178,6 +199,7 @@ function TreeRow({
   onCancelRename,
   onDismissInline,
   onInlineRename,
+  multi,
 }: TreeHandlers & { node: ChapterNode }) {
   const navigate = useNavigate();
   const { pointer } = useLayout();
@@ -193,6 +215,13 @@ function TreeRow({
   const selected = node.id === selectedId;
   const compact = pointer === 'mouse';
   const expanded = isNodeExpanded(node);
+  const pick = multi ? multiRowState(node, multi) : null;
+
+  function togglePick() {
+    if (!multi || !pick?.selectable) return;
+    if (pick.group) multi.onToggleGroup(node.id);
+    else multi.onToggle(node.id);
+  }
 
   function clearTipTimer() {
     if (tipTimer.current != null) window.clearTimeout(tipTimer.current);
@@ -282,6 +311,9 @@ function TreeRow({
         selected ? 'is-selected' : '',
         node.id === draggingId ? 'is-dragging' : '',
         dropClass,
+        pick ? 'is-multi' : '',
+        pick && !pick.selectable ? 'is-dim' : '',
+        pick && pick.checked !== false ? 'is-checked' : '',
       ]
         .filter(Boolean)
         .join(' ')}
@@ -309,9 +341,25 @@ function TreeRow({
       onContextMenu={(event) => {
         if (event.target instanceof Element && event.target.closest('input, textarea')) return;
         event.preventDefault();
-        openMenu();
+        if (!multi) openMenu();
       }}
     >
+      {pick ? (
+        pick.selectable ? (
+          <button
+            type="button"
+            role="checkbox"
+            className="tree-check"
+            aria-checked={pick.checked}
+            aria-label={pick.group && multi ? multiCheckGroupAria(node.title, multi.level) : multiCheckAria(node.title)}
+            onClick={togglePick}
+          >
+            <span className="tree-check-box" aria-hidden="true" />
+          </button>
+        ) : (
+          <span className="tree-check-spacer" aria-hidden="true" />
+        )
+      ) : null}
       {canToggle ? (
         <button
           type="button"
@@ -336,7 +384,12 @@ function TreeRow({
         <button
           type="button"
           className="tree-main"
+          disabled={pick ? !pick.selectable : undefined}
           onClick={() => {
+            if (multi) {
+              togglePick();
+              return;
+            }
             if (suppressClick.current) {
               suppressClick.current = false;
               return;
@@ -352,7 +405,7 @@ function TreeRow({
             }
           }}
           onDoubleClick={() => {
-            if (desktop) onInlineRename(node.id);
+            if (desktop && !multi) onInlineRename(node.id);
           }}
         >
           {node.type === 'folder' ? (
@@ -363,9 +416,11 @@ function TreeRow({
           <span ref={nameRef} className={node.type === 'folder' ? 'folder-name' : 'node-name'}>
             {node.title}
           </span>
+          {pick?.badge ? <span className="tree-pick-count">{pick.badge}</span> : null}
+          {pick && node.progress ? <StatusBadge code={node.progress} /> : null}
         </button>
       )}
-      {node.progress ? (
+      {multi ? null : node.progress ? (
         <button
           type="button"
           className="tree-progress"
@@ -377,7 +432,7 @@ function TreeRow({
       ) : (
         <span className="tree-progress-spacer" />
       )}
-      <button
+      {multi ? null : <button
         type="button"
         className={organizing || desktop ? 'tree-handle' : 'tree-handle is-hidden'}
         aria-label={`${node.title}的拖曳把手`}
@@ -389,7 +444,7 @@ function TreeRow({
         }}
       >
         <GripIcon size={18} />
-      </button>
+      </button>}
       {organizing ? null : (
         <button
           type="button"
@@ -421,6 +476,24 @@ function TreeRow({
         : null}
     </div>
   );
+}
+
+/** 多選中這一列能不能勾、勾到什麼程度、旁邊寫什麼。 */
+function multiRowState(node: ChapterNode, multi: TreeMultiProps) {
+  const own = node.type === { volume: 'folder', chapter: 'file', scene: 'scene' }[multi.level];
+  const group =
+    (multi.level === 'chapter' && node.type === 'folder') || (multi.level === 'scene' && node.type === 'file');
+  if (!group) {
+    return { group, selectable: own, checked: own && multi.checked.has(node.id), badge: null };
+  }
+  const { checked, total } = multi.groupState(node.id);
+  const none = multi.level === 'scene' ? MULTI_NO_SCENE_IN_CHAPTER : null;
+  return {
+    group,
+    selectable: total > 0,
+    checked: checked === 0 ? false : checked === total ? true : ('mixed' as const),
+    badge: total > 0 ? multiGroupCount(checked, total) : none,
+  };
 }
 
 function InlineRename({

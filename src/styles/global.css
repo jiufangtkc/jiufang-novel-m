@@ -1447,6 +1447,133 @@ html[data-pointer="mouse"] .tree-icon.type-folder svg {
 }
 .organize-actions button:disabled { color: var(--muted); }
 .organize-dock .hint { margin: 0; padding: 8px 12px 0; }
+
+/* WO-162：整理目錄多選。 */
+.organize-actions button.organize-multi { color: var(--accent); font-weight: 700; }
+.organize-dock.is-multi {
+  container-type: inline-size;
+  container-name: multi-dock;
+  border-top: 1px solid var(--border);
+  background: var(--writing-surround);
+}
+.multi-levels {
+  display: flex;
+  gap: 2px;
+  margin: 8px 12px 0;
+  padding: 1px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.multi-levels button {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  line-height: 1.2;
+}
+.multi-levels button[aria-selected="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 700; }
+.multi-levels button:disabled { opacity: 0.55; }
+.multi-levels small { font-size: 11px; }
+.organize-actions.multi-actions { border-top: 0; }
+.organize-actions.multi-actions button { white-space: nowrap; padding: 0 4px; }
+.organize-actions button.multi-delete { color: var(--danger); }
+.organize-actions button.multi-delete:disabled { color: var(--danger); opacity: 0.4; }
+
+/* 手機橫拿：層切換和動作鈕一律併成一列。三顆動作鈕等寬；320px 的目錄抽屜裡切換框用剩下的寬度。 */
+html[data-layout="phone-landscape"] .multi-controls { display: flex; align-items: center; gap: 4px; padding: 8px 4px; }
+html[data-layout="phone-landscape"] .multi-levels { flex: 1 1 0; min-width: 94px; margin: 0; }
+html[data-layout="phone-landscape"] .multi-levels button { padding: 0; }
+/* 窄的時候「這本還沒有幕」分兩行，鈕才不會把右邊擠出去。 */
+html[data-layout="phone-landscape"] .multi-levels small { max-width: 3em; }
+html[data-layout="phone-landscape"] .organize-actions.multi-actions {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  flex: 0 0 auto;
+  gap: 2px;
+  padding: 0;
+}
+html[data-layout="phone-landscape"] .organize-actions.multi-actions button { padding: 0; }
+@container multi-dock (min-width: 560px) {
+  html[data-layout="phone-landscape"] .multi-controls { gap: 24px; padding: 8px 12px; }
+  html[data-layout="phone-landscape"] .multi-levels { flex: 0 0 300px; }
+  html[data-layout="phone-landscape"] .multi-levels small { max-width: none; }
+  html[data-layout="phone-landscape"] .organize-actions.multi-actions { flex: 1; gap: 8px; }
+}
+/* 橫拿的目錄頁寫的是整頁寬，卻被下面抽屜用的 max-width: 320px 蓋住；多選時解除，合併列才有樣品圖的寬度。 */
+html[data-layout="phone-landscape"] .write-layout:not(.has-chapter) .tree-pane:has(.organize-dock.is-multi) { max-width: none; }
+
+.tree-row.is-multi { padding-left: 0; }
+.tree-check,
+.tree-check-spacer {
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  /* 方框固定排在最左邊一直排，縮排放在方框後面。 */
+  margin-right: calc(var(--tree-depth, 0) * var(--tree-indent, 16px));
+}
+.tree-check { display: grid; place-items: center; border: 0; padding: 0; background: transparent; }
+.tree-check-box {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 22px;
+  height: 22px;
+  border: 2px solid var(--muted);
+  border-radius: 6px;
+}
+.tree-check[aria-checked="true"] .tree-check-box { background: var(--accent); border-color: var(--accent); }
+.tree-check[aria-checked="true"] .tree-check-box::after {
+  content: "";
+  width: 5px;
+  height: 10px;
+  margin-top: -2px;
+  border: solid var(--on-accent);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+.tree-check[aria-checked="mixed"] .tree-check-box { border-color: var(--accent); }
+.tree-check[aria-checked="mixed"] .tree-check-box::after { content: ""; width: 10px; height: 2px; background: var(--accent); }
+.tree-row.is-checked { background: var(--accent-soft); }
+.tree-row.is-checked .tree-main { color: var(--accent); }
+.tree-row.is-dim { opacity: 0.4; }
+.tree-main:disabled { color: var(--text); cursor: default; }
+.tree-pick-count {
+  flex-shrink: 0;
+  padding: 2px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+  white-space: nowrap;
+}
+.tree-row.is-checked .tree-pick-count { color: var(--accent); border-color: var(--accent); }
+.tree-check[aria-checked="true"] ~ .tree-main .tree-pick-count { background: var(--accent); color: var(--on-accent); }
+
+.multi-move-list { max-height: calc(70dvh - 60px); overflow-y: auto; overscroll-behavior: contain; }
+.multi-move-list .menu-list { margin: 4px 0; }
+.multi-move-list .menu-item { flex-shrink: 0; gap: 12px; text-align: left; }
+.multi-move-list .menu-item > span { min-width: 0; overflow-wrap: anywhere; }
+.multi-move-list .menu-item small { flex-shrink: 0; }
+.multi-move-list .menu-item.is-first { background: var(--accent-soft); color: var(--accent); }
+.multi-move-list .menu-item:disabled { color: var(--muted); opacity: 0.55; }
+.multi-move-heading { display: flex; align-items: center; gap: 6px; margin: 4px 12px 0; color: var(--muted); font-size: 13px; }
+.multi-move-heading.is-root { color: var(--accent); }
+
+/* 多選的復原提示列浮在目錄最下面，不另佔一整列；單個操作的提示列維持原位置。 */
+.undo-slot { display: contents; }
+.undo-slot.is-floating { display: block; position: relative; height: 0; z-index: 5; }
+.undo-slot.is-floating .undo-bar { position: absolute; left: 0; right: 0; bottom: 0; }
+.undo-slot.is-floating .undo-bar button { min-width: 72px; }
 .tree-desktop-hint { margin: 0; padding: 8px 12px 12px; }
 .undo-bar {
   position: relative;

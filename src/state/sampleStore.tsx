@@ -232,6 +232,7 @@ import {
   type ChapterNode,
   type DemoProject,
 } from '../data/demo';
+import { expandToNode, placeRecovered } from '../domain/chapterOps';
 import { DEFAULT_PROJECT_CATEGORY_ORDER_RAW } from '../data/demoCards';
 import { isBuiltinSampleBook } from '../domain/builtinSampleBook';
 import { navMemoryKey, readNavMemory } from './navMemory';
@@ -1583,12 +1584,46 @@ export async function restoreDeletedChapterWithArchive(input: {
   archive?: ArchiveClient;
   persistBook?: (nextState: SampleState) => Promise<boolean>;
 }): Promise<{ persisted: boolean }> {
+  return commitChapterRestore({ ...input, records: [input.record] });
+}
+
+/**
+ * WO-162：整批還原。records 依目錄先後順序，逐筆放回原位置成一棵完整目錄，
+ * 只送一次 set-nodes；暫存成功才把這幾筆一次從「最近刪除」拿掉。
+ * current 是目前的目錄（含剛打還沒送出的字），不拿刪除當下的整份目錄蓋回去。
+ */
+export async function restoreDeletedChaptersWithArchive(input: {
+  state: SampleState;
+  dispatch: (action: Action) => void;
+  projectId: string;
+  records: readonly DeletedRecord[];
+  current: readonly ChapterNode[];
+  archive?: ArchiveClient;
+  persistBook?: (nextState: SampleState) => Promise<boolean>;
+}): Promise<{ persisted: boolean }> {
+  const nodes = input.records.reduce<ChapterNode[]>(
+    (tree, record) => expandToNode(placeRecovered(tree, record, false), record.node.id),
+    [...input.current],
+  );
+  return commitChapterRestore({ ...input, nodes });
+}
+
+async function commitChapterRestore(input: {
+  state: SampleState;
+  dispatch: (action: Action) => void;
+  projectId: string;
+  records: readonly DeletedRecord[];
+  nodes: ChapterNode[];
+  archive?: ArchiveClient;
+  persistBook?: (nextState: SampleState) => Promise<boolean>;
+}): Promise<{ persisted: boolean }> {
   const archive = input.archive ?? bookArchive;
+  const links = input.records.flatMap((record) => record.unlinkedTimelineEvents ?? []);
   const action: Action = {
     type: 'set-nodes',
     projectId: input.projectId,
     nodes: input.nodes,
-    restoreTimelineLinks: input.record.unlinkedTimelineEvents,
+    restoreTimelineLinks: links.length > 0 ? links : undefined,
   };
   const nextState = reduce(input.state, action);
   input.dispatch(action);
@@ -1604,7 +1639,10 @@ export async function restoreDeletedChapterWithArchive(input: {
   if (persisted) {
     await archive.update(
       input.projectId,
-      (curr) => ({ ...curr, deleted: forgetDeleted(curr.deleted, input.record.id) }),
+      (curr) => ({
+        ...curr,
+        deleted: input.records.reduce((list, record) => forgetDeleted(list, record.id), curr.deleted),
+      }),
       'restore',
     );
   }
@@ -2781,6 +2819,15 @@ export interface SampleActions {
     projectId: string,
     record: DeletedRecord,
     nodes: ChapterNode[],
+    options?: {
+      archive?: ArchiveClient;
+    },
+  ) => Promise<{ persisted: boolean }>;
+  /** WO-162：整批還原剛刪掉的章幕；records 依目錄先後順序。 */
+  restoreDeletedChapters: (
+    projectId: string,
+    records: readonly DeletedRecord[],
+    current: readonly ChapterNode[],
     options?: {
       archive?: ArchiveClient;
     },
@@ -6174,6 +6221,31 @@ export function SampleProvider({
             projectId,
             record,
             nodes,
+            archive: options?.archive,
+            persistBook: (nextState) =>
+              persistProjectNow({
+                state: nextState,
+                projectId,
+                dispatch,
+                onStashResult: markStashResult,
+                coordinator: fileStashCoordinatorRef.current ?? undefined,
+              }),
+          });
+        } finally {
+          restoringArchiveIdsRef.current.delete(guardKey);
+        }
+      },
+      restoreDeletedChapters: async (projectId, records, current, options) => {
+        const guardKey = `${projectId}:chapters:${records.map((record) => record.id).join(',')}`;
+        if (restoringArchiveIdsRef.current.has(guardKey)) return { persisted: false };
+        restoringArchiveIdsRef.current.add(guardKey);
+        try {
+          return await restoreDeletedChaptersWithArchive({
+            state: stateRef.current,
+            dispatch,
+            projectId,
+            records,
+            current,
             archive: options?.archive,
             persistBook: (nextState) =>
               persistProjectNow({
