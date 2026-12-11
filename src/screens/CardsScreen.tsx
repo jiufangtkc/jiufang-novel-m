@@ -1,4 +1,774 @@
-[... earlier output omitted: 771 lines, 25071 characters dropped from the start ...]
+import React, { useEffect, useReducer, useRef, useState } from 'react';
+import { ManuscriptNotFound } from '../components/ManuscriptNotFound';
+import { useNavigate, useParams } from 'react-router-dom';
+import { BackIcon, ChevronIcon, CloseIcon } from '../components/Icons';
+import { CardEditor } from '../components/CardEditor';
+import { cardContentPreviewPlainText } from '../components/cardMarkdown';
+import { CategoryManager } from '../components/CategoryManager';
+import { DeletedCardsList } from '../components/DeletedCardsList';
+import './cardsScreen.css';
+import {
+  BACK_TO_CARDS_ARIA,
+  BACK_TO_CATEGORIES_ARIA,
+  cardCollapseAria,
+  cardDetailAria,
+  cardExpandAria,
+  CARDS_COLUMN_CARDS,
+  CARDS_COLUMN_CATEGORIES,
+  CARDS_COLUMN_CONTENT,
+  CARDS_EMPTY_CARD_HINT,
+  CARDS_EMPTY_CATEGORY_HINT,
+  CARDS_EMPTY_IN_CATEGORY_HINT,
+  CARDS_HEADING,
+  cardsCountLabel,
+  CARDS_PREVIEW_EMPTY_HINT,
+  categoryRowAria,
+  CLOSE_CARDS_ARIA,
+  displayCardTitle,
+  SAMPLE_CARDS_NOTICE,
+  TIMELINE_VIEW_CARDS,
+  TIMELINE_VIEW_TIMELINE,
+  TREE_UNDO_HINT,
+} from '../copy/userFacing';
+import {
+  ADD_CARD_BUTTON,
+  ADD_SUBCARD_BUTTON,
+  CARD_MENU_MOVE_CATEGORY,
+  CARD_MOVE_SUBCARDS_NOTE,
+  CONFIRM_DELETE_BUTTON,
+  DELETED_CARDS_TITLE,
+  DELETE_CARD_BUTTON,
+  DUPLICATE_CARD_BUTTON,
+  deleteCardQuestion,
+  deleteSubcardsImpact,
+  deletedCardsListHint,
+  deletedCardToastTitle,
+  EDIT_CARD_CANCEL,
+  EDIT_CARD_MORE,
+  getDeviceName,
+  KEEP_CARD_BUTTON,
+  ADD_CATEGORY_BUTTON,
+  ORGANIZE_CATEGORIES_BUTTON,
+  restoredCardToast,
+  savedCardToast,
+  UNDO_BUTTON,
+  undoCountdownText,
+  undoToastSpoken,
+} from '../copy/cardEditCopy';
+import { type ChapterNode, findNode } from '../data/demo';
+import {
+  DEFAULT_PROJECT_CATEGORY_ORDER_RAW,
+  DEMO_CARDS,
+  type DemoCard,
+} from '../data/demoCards';
+import {
+  buildCardTree,
+  cardVisualStyles,
+  cardsViewReducer,
+  countCardsInCategory,
+  flattenVisibleCards,
+  shouldResetForProject,
+  type VisibleCardRow,
+} from '../domain/cards';
+import {
+  addCustomCategory,
+  CATEGORY_TIMELINE,
+  deleteCustomCategory,
+  moveCategoryInOrder,
+  renameCustomCategory,
+  resolveVisibleCategories,
+  type ResolvedCategoryItem,
+} from '../domain/cardCategories';
+import { addCard, addSubCard, duplicateCard } from '../domain/cardOps';
+import { findQuickIdeaCategory } from '../domain/quickIdea';
+import {
+  QUICK_IDEA_CATEGORY_LIST_HINT,
+  QUICK_IDEA_LIST_HINT,
+  QUICK_IDEA_MOVE_BUTTON,
+} from '../copy/quickIdeaCopy';
+import { QuickIdeaMoveSheet } from '../components/QuickIdeaMoveSheet';
+import '../components/quickIdea.css';
+import { deletedFromCard, type DeletedCardRecord } from '../domain/cardArchive';
+import { extractTimelineChapters } from '../domain/timeline';
+import { type FileCard } from '../db/projectFile';
+import { bookArchive } from '../db/chapterArchive';
+import { useLayout } from '../layout';
+import { isBuiltinSampleBook } from '../domain/builtinSampleBook';
+import { getProjectCards, getProjectCategorySettings, useProject, useSample } from '../state/sampleStore';
+import { loadTreePlace } from './treeScroll';
+import { CARD_DELETED_NOTICE } from '../copy/navMemoryCopy';
+import { DEFAULT_CARD_COLOR, formatCardColorForSave } from '../domain/cardColors';
+import {
+  clearCardDraft,
+  emptyCardsPlace,
+  getCardDraft,
+  patchCardsPlace,
+  readCardsPlace,
+  resolveRememberedCard,
+  saveCardDraft,
+  writeReturnPath,
+} from '../state/navMemory';
+import { useCardsPlaceMemory } from '../state/useCardsPlaceMemory';
+import '../components/navMemory.css';
+
+function findFirstContentNode(nodes: readonly ChapterNode[]): ChapterNode | null {
+  for (const node of nodes) {
+    if (node.type !== 'folder' && node.content && node.content.trim()) {
+      return node;
+    }
+    if (node.children) {
+      const found = findFirstContentNode(node.children);
+      if (found) return found;
+    }
+  }
+  return null;
+}
+
+export interface CardsScreenProps {
+  initialCategoryId?: string | null;
+  initialCardId?: string | null;
+  initialCollapsedIds?: Iterable<string>;
+  initialEditorMode?: 'preview' | 'edit';
+  initialPickingColor?: boolean;
+  initialShowCardMenu?: boolean;
+  initialConfirmDeleteCardId?: string | null;
+  initialShowDeletedCards?: boolean;
+  initialDeletedCards?: readonly DeletedCardRecord[];
+  initialDeletedCardIds?: readonly string[];
+  initialUndoRecord?: DeletedCardRecord | null;
+  initialIsOrganizingCategories?: boolean;
+}
+
+/**
+ * WO-65：每本書各記各的。換書時整個重新掛載，直接讀那本書自己的記憶，
+ * 不會先顯示上一本書的分類或卡片再改掉。
+ */
+export function CardsScreen(props: CardsScreenProps = {}) {
+  const { projectId = '' } = useParams();
+  return <CardsScreenBody key={projectId} {...props} />;
+}
+
+function CardsScreenBody(props: CardsScreenProps) {
+  // WO-65：測試或外層有指定初始畫面時照指定；否則讀這本書記住的位置（與寫作頁看卡片共用）
+  const fromProps =
+    props.initialCategoryId !== undefined ||
+    props.initialCardId !== undefined ||
+    props.initialEditorMode !== undefined;
+  const {
+    initialCategoryId = null,
+    initialCardId = null,
+    initialCollapsedIds,
+    initialEditorMode = 'preview',
+    initialPickingColor = false,
+    initialShowCardMenu = false,
+    initialConfirmDeleteCardId = null,
+    initialShowDeletedCards = false,
+    initialDeletedCards = [],
+    initialDeletedCardIds = [],
+    initialUndoRecord = null,
+    initialIsOrganizingCategories = false,
+  } = props;
+  const { projectId = '' } = useParams();
+  const navigate = useNavigate();
+  const project = useProject(projectId);
+  const { state: sampleState, actions } = useSample();
+  const { mode: layoutMode, pointer: pointerMode } = useLayout();
+  const [remembered] = useState(() => (fromProps ? null : readCardsPlace(projectId)));
+  // 有還沒按「完成」的暫存就是編輯中
+  const hasDraft = (cardId: string | null) => Boolean(cardId && !fromProps && getCardDraft(projectId, cardId));
+
+  const [editorMode, setEditorMode] = useState<'preview' | 'edit'>(() =>
+    fromProps ? initialEditorMode : hasDraft(remembered?.cardId ?? null) ? 'edit' : 'preview',
+  );
+  const [cardDeletedNotice, setCardDeletedNotice] = useState(false);
+  const [pickingColor, setPickingColor] = useState(initialPickingColor);
+  const [savedNotice, setSavedNotice] = useState<string | undefined>(undefined);
+  // WO-144：「改分類」正在改的那張卡（靈感清單列、WO-166 起卡片 ⋯ 選單）
+  const [movingCardId, setMovingCardId] = useState<string | null>(null);
+  // WO-166：剛新增、要把游標放在標題的那張卡
+  const [titleFocusCardId, setTitleFocusCardId] = useState<string | null>(null);
+
+  // WO-61 整理分類狀態
+  const [isOrganizingCategories, setIsOrganizingCategories] = useState(
+    initialIsOrganizingCategories,
+  );
+  const [openAddCategoryDialog, setOpenAddCategoryDialog] = useState(false);
+
+  // WO-61 刪除、更多動作選單、最近刪除與 10 秒復原狀態
+  const [showCardMenu, setShowCardMenu] = useState(initialShowCardMenu);
+  const [confirmDeleteCardId, setConfirmDeleteCardId] = useState<string | null>(
+    initialConfirmDeleteCardId,
+  );
+  const [showDeletedCards, setShowDeletedCards] = useState(initialShowDeletedCards);
+  const [deletedCards, setDeletedCards] = useState<readonly DeletedCardRecord[]>(
+    initialDeletedCards,
+  );
+  const [deletedIds, setDeletedIds] = useState<Set<string>>(
+    () => new Set(initialDeletedCardIds),
+  );
+  const [undoState, setUndoState] = useState<{
+    record: DeletedCardRecord;
+    title: string;
+    token: number;
+    remainingSeconds: number;
+  } | null>(() => {
+    if (initialUndoRecord) {
+      const subCount = Math.max(0, (initialUndoRecord.cards?.length ?? 1) - 1);
+      return {
+        record: initialUndoRecord,
+        title: deletedCardToastTitle(initialUndoRecord.title, subCount),
+        token: Date.now(),
+        remainingSeconds: 10,
+      };
+    }
+    return null;
+  });
+
+  const [state, dispatch] = useReducer(
+    cardsViewReducer,
+    fromProps || !remembered
+      ? {
+          selectedCategoryId: initialCategoryId,
+          selectedCardId: initialCardId,
+          collapsedIds: new Set(initialCollapsedIds ?? []),
+        }
+      : {
+          selectedCategoryId: remembered.categoryId,
+          selectedCardId: remembered.cardId,
+          collapsedIds: new Set(remembered.collapsedIds),
+        },
+  );
+
+  const { selectedCategoryId, selectedCardId, collapsedIds } = state;
+  const prevProjectIdRef = useRef(projectId);
+  const placeMemory = useCardsPlaceMemory(
+    projectId,
+    { categoryId: selectedCategoryId, cardId: selectedCardId, collapsedIds },
+    !fromProps,
+  );
+  const checkedRemembered = useRef(fromProps);
+  const cardIdsRef = useRef<readonly string[]>([]);
+  const restoringRecordIdsRef = useRef(new Set<string>());
+
+  // 訂閱 IndexedDB 歸檔庫之最近刪除紀錄
+  useEffect(() => {
+    if (!projectId) return;
+    let active = true;
+    bookArchive.read(projectId).then((archive) => {
+      if (active && archive.deletedCards) {
+        setDeletedCards((prev) => (prev.length > 0 ? prev : (archive.deletedCards ?? [])));
+      }
+    });
+    const unsubscribe = bookArchive.subscribe((bookId, archive) => {
+      if (active && bookId === projectId && archive.deletedCards) {
+        setDeletedCards(archive.deletedCards);
+      }
+    });
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [projectId]);
+
+  // 10 秒倒數計時復原
+  useEffect(() => {
+    if (!undoState) return;
+    const timeout = window.setTimeout(() => {
+      setUndoState(null);
+    }, 10000);
+    const interval = window.setInterval(() => {
+      setUndoState((prev) => {
+        if (!prev) return null;
+        if (prev.remainingSeconds <= 1) return null;
+        return { ...prev, remainingSeconds: prev.remainingSeconds - 1 };
+      });
+    }, 1000);
+    return () => {
+      window.clearTimeout(timeout);
+      window.clearInterval(interval);
+    };
+  }, [undoState?.token]);
+
+  useEffect(() => {
+    if (shouldResetForProject(prevProjectIdRef.current, projectId)) {
+      prevProjectIdRef.current = projectId;
+      dispatch({ type: 'RESET_FOR_PROJECT', projectId });
+    }
+  }, [projectId]);
+
+  // WO-65：記住的那張卡片已被刪除：停在原分類清單（保留清單位置），提示可到最近刪除找回。
+  // 不把那張卡片的暫存套到別張卡片，也不自動復活它。
+  useEffect(() => {
+    if (checkedRemembered.current || !project) return;
+    checkedRemembered.current = true;
+    const resolved = resolveRememberedCard(
+      { ...(remembered ?? emptyCardsPlace()), categoryId: selectedCategoryId, cardId: selectedCardId },
+      new Set(cardIdsRef.current),
+    );
+    if (resolved.cardDeleted) {
+      setCardDeletedNotice(true);
+      setEditorMode('preview');
+      dispatch({ type: 'BACK_TO_CARDS' });
+    }
+  });
+
+  if (!project) {
+    return (
+      <div className="page" data-testid="cards-screen">
+        <ManuscriptNotFound />
+      </div>
+    );
+  }
+
+  const isDesktopFile = project.origin === 'file';
+  // WO-75：範例卡片提示只在內建範例書出現，與是否從檔案開啟無關
+  const isSampleNotice = isBuiltinSampleBook(project);
+  const rawProjectCards = isDesktopFile
+    ? (project.cards ?? (projectId ? getProjectCards(sampleState, projectId) : []))
+    : isSampleNotice
+      ? (() => {
+          // 範例卡片只在內建範例書使用
+          const base = project.cards && project.cards.length > 0 ? project.cards : DEMO_CARDS;
+          const idSet = new Set(base.map((c) => c.id));
+          const extra = DEMO_CARDS.filter((c) => !idSet.has(c.id));
+          return extra.length > 0 ? [...base, ...extra] : base;
+        })()
+      : (project.cards ?? (projectId ? getProjectCards(sampleState, projectId) : []));
+  const cards = rawProjectCards.filter((c) => !deletedIds.has(c.id));
+  cardIdsRef.current = cards.map((c) => c.id);
+
+  const categorySettings = (() => {
+    if (project?.origin === 'file' && !project.categoryOrderRaw && !project.categoriesMetaRaw) {
+      const fromStore = projectId ? getProjectCategorySettings(sampleState, projectId) : null;
+      if (fromStore && (fromStore.categoryOrder || fromStore.categoriesMeta !== '{}')) {
+        return fromStore;
+      }
+      return {
+        categoryOrder: DEFAULT_PROJECT_CATEGORY_ORDER_RAW,
+        expandedCategories: null,
+        categoriesMeta: '{}',
+      };
+    }
+    if (project) {
+      return {
+        categoryOrder:
+          project.categoryOrderRaw !== undefined
+            ? project.categoryOrderRaw
+            : (projectId ? getProjectCategorySettings(sampleState, projectId).categoryOrder : DEFAULT_PROJECT_CATEGORY_ORDER_RAW),
+        expandedCategories:
+          project.expandedCategoriesRaw !== undefined
+            ? project.expandedCategoriesRaw
+            : (projectId ? getProjectCategorySettings(sampleState, projectId).expandedCategories : null),
+        categoriesMeta:
+          project.categoriesMetaRaw !== undefined
+            ? project.categoriesMetaRaw
+            : (projectId ? getProjectCategorySettings(sampleState, projectId).categoriesMeta : '{}'),
+      };
+    }
+    return projectId
+      ? getProjectCategorySettings(sampleState, projectId)
+      : {
+          categoryOrder: DEFAULT_PROJECT_CATEGORY_ORDER_RAW,
+          expandedCategories: null,
+          categoriesMeta: '{}',
+        };
+  })();
+
+  const categories: readonly ResolvedCategoryItem[] = resolveVisibleCategories({
+    categoryOrder: categorySettings.categoryOrder,
+    categoriesMeta: categorySettings.categoriesMeta,
+    cards,
+  });
+  const currentCategory = selectedCategoryId
+    ? categories.find((c) => c.id === selectedCategoryId) ?? null
+    : null;
+  // WO-144：這本稿子有沒有名叫「靈感」的自訂分類（只讀取，不建立）
+  const quickIdeaCategoryId = findQuickIdeaCategory({
+    cards: rawProjectCards,
+    categoryOrder: categorySettings.categoryOrder,
+    categoriesMeta: categorySettings.categoriesMeta,
+  });
+  const isQuickIdeaCategory = Boolean(
+    currentCategory && quickIdeaCategoryId && currentCategory.id === quickIdeaCategoryId,
+  );
+  const currentCard = selectedCardId
+    ? cards.find((c) => c.id === selectedCardId) ?? null
+    : null;
+
+  const toggleCollapse = (cardId: string) => {
+    dispatch({ type: 'TOGGLE_COLLAPSE', cardId });
+  };
+
+  const handleSelectCard = (cardId: string) => {
+    // WO-65：這張卡片有還沒按「完成」的暫存，就直接回到編輯中
+    setEditorMode(hasDraft(cardId) ? 'edit' : 'preview');
+    setTitleFocusCardId(null);
+    setCardDeletedNotice(false);
+    setPickingColor(false);
+    setSavedNotice(undefined);
+    setShowCardMenu(false);
+    setShowDeletedCards(false);
+    setIsOrganizingCategories(false);
+    dispatch({ type: 'SELECT_CARD', cardId });
+  };
+
+  const handleSelectCategory = (categoryId: string) => {
+    setEditorMode('preview');
+    setCardDeletedNotice(false);
+    setPickingColor(false);
+    setSavedNotice(undefined);
+    setShowCardMenu(false);
+    setShowDeletedCards(false);
+    setIsOrganizingCategories(false);
+    dispatch({ type: 'SELECT_CATEGORY', categoryId });
+  };
+
+  // WO-65：「返回」只離開編輯畫面，打到一半的字已隨打隨存在這個裝置，不當作放棄
+  const handleBackToCards = () => {
+    setEditorMode('preview');
+    setPickingColor(false);
+    setSavedNotice(undefined);
+    setShowCardMenu(false);
+    dispatch({ type: 'BACK_TO_CARDS' });
+  };
+
+  const handleBackToCategories = () => {
+    setEditorMode('preview');
+    setCardDeletedNotice(false);
+    setPickingColor(false);
+    setSavedNotice(undefined);
+    setShowCardMenu(false);
+    setShowDeletedCards(false);
+    setIsOrganizingCategories(false);
+    dispatch({ type: 'BACK_TO_CATEGORIES' });
+  };
+
+  const handleOpenDeletedCards = () => {
+    setShowDeletedCards(true);
+    setIsOrganizingCategories(false);
+    setEditorMode('preview');
+    setPickingColor(false);
+    setSavedNotice(undefined);
+    setShowCardMenu(false);
+  };
+
+  const handleMoveCategoryUp = (code: string) => {
+    if (!projectId) return;
+    const result = moveCategoryInOrder({
+      code,
+      direction: 'up',
+      categoryOrder: categorySettings.categoryOrder,
+      categoriesMeta: categorySettings.categoriesMeta,
+      cards,
+    });
+    if (result.moved) {
+      actions.setCardCategories(projectId, {
+        categoryOrder: result.nextCategoryOrder,
+      });
+    }
+  };
+
+  const handleMoveCategoryDown = (code: string) => {
+    if (!projectId) return;
+    const result = moveCategoryInOrder({
+      code,
+      direction: 'down',
+      categoryOrder: categorySettings.categoryOrder,
+      categoriesMeta: categorySettings.categoriesMeta,
+      cards,
+    });
+    if (result.moved) {
+      actions.setCardCategories(projectId, {
+        categoryOrder: result.nextCategoryOrder,
+      });
+    }
+  };
+
+  const handleRenameCategory = (code: string, newName: string) => {
+    if (!projectId) return;
+    const result = renameCustomCategory({
+      code,
+      newName,
+      categoriesMeta: categorySettings.categoriesMeta,
+    });
+    if (result.renamed) {
+      actions.setCardCategories(projectId, {
+        categoriesMeta: result.nextCategoriesMeta,
+      });
+    }
+  };
+
+  const handleDeleteCategory = (code: string) => {
+    if (!projectId) return;
+    const result = deleteCustomCategory({
+      code,
+      categoryOrder: categorySettings.categoryOrder,
+      categoriesMeta: categorySettings.categoriesMeta,
+      cards,
+      expandedCategories: categorySettings.expandedCategories,
+    });
+    if (result.deleted) {
+      actions.setCardCategories(projectId, {
+        categoryOrder: result.nextCategoryOrder,
+        categoriesMeta: result.nextCategoriesMeta,
+        ...(result.nextExpandedCategories !== undefined
+          ? { expandedCategories: result.nextExpandedCategories }
+          : {}),
+      });
+      if (selectedCategoryId === code) {
+        dispatch({ type: 'BACK_TO_CATEGORIES' });
+      }
+    }
+  };
+
+  const handleAddCategory = (name: string) => {
+    if (!projectId) return;
+    const result = addCustomCategory({
+      name,
+      categoryOrder: categorySettings.categoryOrder,
+      categoriesMeta: categorySettings.categoriesMeta,
+    });
+    if (result.added) {
+      actions.setCardCategories(projectId, {
+        categoryOrder: result.nextCategoryOrder,
+        categoriesMeta: result.nextCategoriesMeta,
+      });
+    }
+  };
+
+  const handleMoveCardToCategory = (targetCategoryId: string) => {
+    const cardId = movingCardId;
+    setMovingCardId(null);
+    if (!projectId || !cardId) return;
+    const moved = actions.moveCardToCategory(projectId, cardId, targetCategoryId);
+    if (moved && selectedCardId === cardId) {
+      // 卡片已離開目前分類，不再停留在它的內容畫面
+      setEditorMode('preview');
+      dispatch({ type: 'BACK_TO_CARDS' });
+    }
+  };
+
+  // WO-166：新增後直接編輯、游標在標題；暫存做法與看卡片抽屜相同
+  const openNewCardInEditor = (newCard: FileCard) => {
+    if (!fromProps) {
+      saveCardDraft(projectId, newCard.id, {
+        title: newCard.title,
+        content: newCard.content,
+        color: formatCardColorForSave(newCard.color || DEFAULT_CARD_COLOR),
+        ...(newCard.category === CATEGORY_TIMELINE && !newCard.parent_id
+          ? { storyTime: newCard.storyTime ?? '', chapterId: newCard.chapterId ?? null }
+          : {}),
+      });
+    }
+    setTitleFocusCardId(newCard.id);
+    setEditorMode('edit');
+    setPickingColor(false);
+    setSavedNotice(undefined);
+    setShowCardMenu(false);
+    dispatch({ type: 'SELECT_CARD', cardId: newCard.id });
+  };
+
+  const handleAddCard = () => {
+    if (!projectId || !currentCategory) return;
+    const nextCards = addCard(rawProjectCards, { category: currentCategory.id });
+    const newCard = nextCards[nextCards.length - 1];
+    if (!newCard) return;
+    actions.setCards(projectId, nextCards);
+    openNewCardInEditor(newCard);
+  };
+
+  const handleAddSubCard = (parentId: string) => {
+    if (!projectId) return;
+    const parent = rawProjectCards.find((c) => c.id === parentId);
+    if (!parent) return;
+    const nextCards = addSubCard(rawProjectCards, parentId);
+    const newCard = nextCards[nextCards.length - 1];
+    if (!newCard) return;
+    actions.setCards(projectId, nextCards);
+    if (collapsedIds.has(parentId)) {
+      dispatch({ type: 'TOGGLE_COLLAPSE', cardId: parentId });
+    }
+    openNewCardInEditor(newCard);
+  };
+
+  // WO-161（九方 2026-12-09 核准）：只複製這一張，打開新卡片並停在預覽。
+  const handleDuplicateCard = (cardId: string) => {
+    if (!projectId) return;
+    const source = rawProjectCards.find((c) => c.id === cardId);
+    const { cards: nextCards, newCardId } = duplicateCard(rawProjectCards, cardId);
+    if (!source || !newCardId) return;
+    actions.setCards(projectId, nextCards);
+    if (source.parent_id && collapsedIds.has(source.parent_id)) {
+      dispatch({ type: 'TOGGLE_COLLAPSE', cardId: source.parent_id });
+    }
+    setEditorMode('preview');
+    setPickingColor(false);
+    setSavedNotice(undefined);
+    setShowCardMenu(false);
+    dispatch({ type: 'SELECT_CARD', cardId: newCardId });
+  };
+
+  const renderAddCardButton = () => (
+    <button
+      type="button"
+      className="cards-header-action-btn"
+      onClick={handleAddCard}
+      data-testid="add-card-btn"
+    >
+      {ADD_CARD_BUTTON}
+    </button>
+  );
+
+  // 記住的卡片已不在（剛打開、還沒切回清單前也一樣顯示提示）
+  const rememberedCardGone = Boolean(
+    remembered?.cardId && selectedCardId === remembered.cardId && !cards.some((c) => c.id === selectedCardId),
+  );
+  const deletedNotice = cardDeletedNotice || rememberedCardGone ? (
+    <p className="nav-memory-notice" role="status" data-testid="card-deleted-notice">
+      {CARD_DELETED_NOTICE}
+    </p>
+  ) : null;
+
+  const renderTimelineViewSwitch = () => {
+    if (!currentCategory || currentCategory.id !== CATEGORY_TIMELINE) return null;
+    return (
+      <div
+        className="timeline-entry-switch"
+        role="tablist"
+        aria-label={currentCategory.name}
+        data-testid="timeline-entry-switch"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected="true"
+          className="timeline-entry-tab is-active"
+          data-testid="timeline-entry-cards-btn"
+        >
+          {TIMELINE_VIEW_CARDS}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected="false"
+          className="timeline-entry-tab"
+          data-testid="timeline-entry-timeline-btn"
+          onClick={() => {
+            if (!projectId) return;
+            patchCardsPlace(projectId, {
+              categoryId: CATEGORY_TIMELINE,
+              cardId: null,
+              collapsedIds: [...collapsedIds],
+            });
+            navigate(`/p/${projectId}/cards/timeline`);
+          }}
+        >
+          {TIMELINE_VIEW_TIMELINE}
+        </button>
+      </div>
+    );
+  };
+
+  const renderCategoryCardsPane = (
+    rows: readonly VisibleCardRow[],
+    selectedId: string | null,
+  ) => {
+    const quickIdeaHint = isQuickIdeaCategory ? (
+      <p className="quick-idea-list-hint" data-testid="quick-idea-list-hint">
+        {QUICK_IDEA_LIST_HINT}
+      </p>
+    ) : null;
+    if (rows.length === 0) {
+      return (
+        <>
+          {quickIdeaHint}
+          {deletedNotice}
+          <div className="cards-empty-category-pane" data-testid="category-cards-empty">
+            <p className="empty-note">{CARDS_EMPTY_IN_CATEGORY_HINT}</p>
+          </div>
+        </>
+      );
+    }
+    return (
+      <>
+        {quickIdeaHint}
+        {deletedNotice}
+        {renderCardList(rows, selectedId)}
+      </>
+    );
+  };
+
+  // 刪除確認卡片資訊與子卡片（只在目前稿子的 cards 裡找）
+  const targetConfirmCard = confirmDeleteCardId
+    ? (cards.find((c) => c.id === confirmDeleteCardId) ?? null)
+    : null;
+  const confirmRecord = targetConfirmCard
+    ? deletedFromCard(rawProjectCards, targetConfirmCard.id)
+    : null;
+  const confirmSubcards = confirmRecord
+    ? confirmRecord.cards.filter((c) => c.id !== targetConfirmCard!.id)
+    : [];
+
+  const handleConfirmDelete = async (cardId: string) => {
+    const cardToDelete = cards.find((c) => c.id === cardId) ?? targetConfirmCard;
+    if (!cardToDelete) return;
+
+    const record =
+      confirmRecord ??
+      deletedFromCard(rawProjectCards, cardId, Date.now(), `del-card-${Date.now()}-${cardId}`);
+    const subCount = confirmSubcards.length;
+
+    const idsToRemove = record ? record.cards.map((c) => c.id) : [cardId];
+    setDeletedIds((prev) => {
+      const next = new Set(prev);
+      for (const id of idsToRemove) next.add(id);
+      return next;
+    });
+
+    if (record) {
+      setDeletedCards((prev) => [record, ...prev.filter((r) => r.id !== record.id)].slice(0, 10));
+      setUndoState({
+        record,
+        title: deletedCardToastTitle(cardToDelete.title, subCount),
+        token: Date.now(),
+        remainingSeconds: 10,
+      });
+    }
+
+    setConfirmDeleteCardId(null);
+    setShowCardMenu(false);
+    dispatch({ type: 'BACK_TO_CARDS' });
+
+    if (projectId) {
+      try {
+        await actions.deleteCard(projectId, cardId);
+      } catch {
+        // ignore
+      }
+    }
+  };
+
+  const handleUndo = async () => {
+    if (!undoState?.record) return;
+    const record = undoState.record;
+    if (restoringRecordIdsRef.current.has(record.id)) return;
+    restoringRecordIdsRef.current.add(record.id);
+
+    const restoredIds = [record.rootCardId, ...(record.cards ?? []).map((c) => c.id)];
+    setUndoState(null);
+    let persisted = true;
+    try {
+      if (projectId) {
+        const result = await actions.restoreDeletedCard(projectId, record, {
+          onPersistResult: (ok) => {
+            persisted = ok;
+          },
+        });
+        if (!result) return;
+      }
+      setDeletedIds((prev) => {
+        const next = new Set(prev);
+        for (const id of restoredIds) next.delete(id);
         return next;
       });
       dispatch({ type: 'SELECT_CARD', cardId: record.rootCardId });
