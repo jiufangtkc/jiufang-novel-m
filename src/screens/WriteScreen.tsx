@@ -1,4 +1,493 @@
-[... earlier output omitted: 490 lines, 19524 characters dropped from the start ...]
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { ManuscriptNotFound } from '../components/ManuscriptNotFound';
+import { useNavigate, useParams } from 'react-router-dom';
+import { formatInteger } from '../domain/formatNumber';
+import { formatCalendarDateFromDate } from '../domain/formatCalendarDate';
+import { formatClockTime } from '../domain/saveClock';
+import {
+  canMoveBy,
+  expandToNode,
+  insertBelowAnchor,
+  locateNode,
+  moveBy,
+  moveChapterToVolume,
+  moveNode,
+  placeRecovered,
+  removalImpact,
+  renameNode,
+  resolveDrop,
+  discardFreshChapter,
+  neighborChapterId,
+  withoutNode,
+} from '../domain/chapterOps';
+import { titleForNewChapter } from '../domain/chapterTitle';
+import { nodesAfterStructureUndo, type StructureChange } from '../domain/structureUndo';
+import { nodesAfterDeleteUndo } from '../domain/undoDelete';
+import {
+  archiveDeletion,
+  deletedFromNode,
+  nodeAfterVersionRestore,
+  versionFromNode,
+  versionsForNode,
+  withVersion,
+  type ChapterVersion,
+  type DeletedRecord,
+} from '../domain/chapterVersions';
+import {
+  collapsedAbove,
+  deletedRecordsFor,
+  moveNodesTo,
+  placesOf,
+  redirectAfterDelete,
+  withoutNodes,
+  type MoveDestination,
+} from '../domain/chapterMulti';
+import { MULTI_ENTER, MULTI_MOVE_TITLE, multiDeletedToast, multiMovedToast } from '../copy/treeMultiCopy';
+import { TreeMultiDeleteConfirm, TreeMultiDock, TreeMultiMoveList } from './TreeMultiDock';
+import { useTreeMulti, type ScreenMultiLevel } from './useTreeMulti';
+import { createScene } from '../domain/outline';
+import { PROGRESS_ORDER, progressLabel } from '../domain/labels';
+import { findNode, updateNode, type ChapterNode } from '../data/demo';
+import { flushLiveDraftNow, readLiveDraftFromEditor } from '../editor/liveDraft';
+import {
+  CARDS_PANEL_ARIA,
+  CHAPTER_NOT_FOUND,
+  CLOSE_CHAPTER_TREE_ARIA,
+  OPEN_CHAPTER_TREE_ARIA,
+  TREE_ADD_CHAPTER,
+  TREE_ADD_CHAPTER_BELOW,
+  TREE_ADD_SCENE,
+  TREE_ADD_VOLUME,
+  TREE_CANCEL,
+  TREE_CONFIRM_DELETE,
+  TREE_DELETE_CHAPTER,
+  TREE_DELETE_SCENE,
+  TREE_DELETE_VOLUME,
+  TREE_DONE,
+  TREE_DRAG_HINT,
+  TREE_NAME_NEW_CHAPTER,
+  TREE_START_WRITING,
+  deleteConfirmShowsRecoverable,
+  deleteRecoverableHint,
+  desktopMoveDownShortcut,
+  desktopMoveUpShortcut,
+  treeDesktopHint,
+  contentAfterVersionRestore,
+  TREE_EMPTY_NAME,
+  TREE_FIND_DELETED,
+  TREE_FIND_VERSION,
+  TREE_PUT_BACK,
+  TREE_PUT_END,
+  TREE_RESTORE_VERSION,
+  TREE_VERSION_EMPTY,
+  TREE_VERSION_PREVIEW,
+  TREE_VERSION_READONLY,
+  TREE_KEEP,
+  TREE_KIND_CHAPTER,
+  TREE_KIND_SCENE,
+  TREE_KIND_VOLUME,
+  TREE_MORE,
+  TREE_MOVE_DOWN,
+  TREE_MOVE_ROOT,
+  TREE_MOVE_UP,
+  TREE_MOVE_VOLUME,
+  TREE_NEW_VOLUME,
+  TREE_ORGANIZE,
+  TREE_PROGRESS,
+  TREE_RENAME,
+  TREE_SAVE_NAME,
+  TREE_UNDO,
+  TREE_UNDO_HINT,
+  treeAddedToast,
+  treeDeletedToast,
+  treeDeleteImpact,
+  treeDeleteQuestion,
+  treeMoreSummary,
+  versionRowLabel,
+  treeMovedToast,
+  treeSelectedHint,
+} from '../copy/userFacing';
+import { BookOutlineIcon, CloseIcon, ListTreeIcon } from '../components/Icons';
+import { OUTLINE_ORGANIZE, OUTLINE_TAB } from '../copy/outlineCopy';
+import { OutlinePane } from './OutlinePane';
+import {
+  isTreeVisible,
+  loadTreeTab,
+  saveTreeTab,
+  sessionStoreOrNull,
+  shouldCloseOverlayOnChapterChange,
+  shouldMountOutline,
+  tabAfterSearchLeft,
+  type LeftTab,
+} from './treeTab';
+import { BookSearchPanel } from '../components/BookSearchPanel';
+import { SearchIcon } from '../components/BookSearchPanelParts';
+import { useBookSearch } from '../components/BookSearchPanelState';
+import { BOOK_SEARCH_TAB_SEARCH, BOOK_SEARCH_TAB_TREE, BOOK_SEARCH_TITLE } from '../copy/bookSearchCopy';
+import { WritingCardsDrawer, type CardJumpTarget } from '../components/WritingCardsDrawer';
+import { useLayout } from '../layout';
+import { getProjectCards, useProject, useSample } from '../state/sampleStore';
+import { aliveNearId, markWriteChapterOpen, readWritePlace } from '../state/navMemory';
+import { getCardEditSnapshot, subscribeCardEdit } from '../state/writingCardEditSession';
+import { BookTitleButton, InlineBookTitle, useBookRename } from './bookTitleUi';
+import { ChapterTree } from './ChapterTree';
+import { volumeStillExists } from './treeInlineAdd';
+import { EditorPane } from './EditorPane';
+import { focusTitleInput } from './titleCaret';
+import { loadTreePlace, saveTreePlace, scrollTopForRow, type TreePlace } from './treeScroll';
+import { reduceDrag, type DragState } from './dragSession';
+import { useBookArchive } from './useBookArchive';
+import { countWords } from '../domain/wordCount';
+
+type UndoBar = {
+  text: string;
+  token: number;
+  deleted?: DeletedRecord;
+  structure?: StructureChange;
+  /** WO-162：整批刪除的紀錄（依目錄順序）。 */
+  deletedMany?: DeletedRecord[];
+  /** WO-162：多選的提示列浮在目錄最下面，不另佔一列。 */
+  floating?: boolean;
+};
+type RenameIntent = 'stay' | 'write';
+type MenuKind = 'short' | 'full' | 'more' | 'progress' | 'volume';
+
+function useDesktop(): boolean {
+  const { isAtLeastMedium } = useLayout();
+  return isAtLeastMedium;
+}
+
+export function WriteScreen() {
+  const { projectId = '', chapterId } = useParams();
+  const navigate = useNavigate();
+  const project = useProject(projectId);
+  const { state, actions } = useSample();
+  const { archive, update: updateArchive, archivePersistOk } = useBookArchive(projectId);
+  const { mode: layoutMode, sidePanels, closePanel, openPanel, focusMode, pointer, panelOverlay, setHasBody } = useLayout();
+  const desktop = useDesktop();
+  const showKeyboardHints = desktop && pointer !== 'touch';
+  // WO-64：寬版編輯卡片時右欄放寬；iPad（觸控）橫拿時把目錄收起，編輯完再還原
+  const cardEditing = useSyncExternalStore(subscribeCardEdit, getCardEditSnapshot, getCardEditSnapshot).editing;
+  const treeClosedForCardEdit = useRef(false);
+  useEffect(() => {
+    if (layoutMode !== 'wide') return;
+    if (cardEditing) {
+      if (pointer === 'touch' && sidePanels.left) {
+        treeClosedForCardEdit.current = true;
+        closePanel('left');
+      }
+    } else if (treeClosedForCardEdit.current) {
+      treeClosedForCardEdit.current = false;
+      openPanel('left');
+    }
+    // 只在開始或結束編輯時動目錄
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cardEditing, layoutMode]);
+  // WO-94：尚未選章時沒有正文要保住 36 字，目錄不因寬度不足被收起；選章後回到容量規則
+  useLayoutEffect(() => {
+    setHasBody(Boolean(chapterId));
+    return () => setHasBody(true);
+  }, [chapterId, setHasBody]);
+  // 目錄若是浮在正文上暫時打開的，選好章就收起來，讓出整個正文
+  // WO-148：只有「真的換章」才收；重新掛載（例如從檔案頁回來）第一次執行前後章相同，不收。
+  const previousChapterRef = useRef(chapterId);
+  // WO-162：整批刪掉正在看的章而跳章時，目錄留著，「復原」才按得到。
+  const keepTreeOpenRef = useRef(false);
+  useEffect(() => {
+    const previous = previousChapterRef.current;
+    previousChapterRef.current = chapterId;
+    const keepTreeOpen = keepTreeOpenRef.current;
+    keepTreeOpenRef.current = false;
+    if (shouldCloseOverlayOnChapterChange(previous, chapterId, panelOverlay === 'left') && !keepTreeOpen) closePanel('left');
+    // 只在換章時處理
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chapterId]);
+  // WO-122：排版復原快照留到關掉提示、按下復原、下一次有效排版、或離開這本稿子為止；
+  // 切到統計／檔案／卡片再回來、換章都不清。換稿子由 sampleStore 的 reduce 清除。
+  const rename = useBookRename(project);
+  // WO-65：從別的分頁回來時右欄原本就開著：卡片若有暫存只顯示提示，游標與鍵盤先回正文
+  const rightPanelOpenAtEntry = useRef(sidePanels.right);
+  useEffect(() => {
+    if (!sidePanels.right) rightPanelOpenAtEntry.current = false;
+  }, [sidePanels.right]);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const nodesRef = useRef<ChapterNode[]>(project?.nodes ?? []);
+  const [organizing, setOrganizing] = useState(false);
+  const [pickedId, setPickedId] = useState<string | null>(null);
+  const multi = useTreeMulti(project?.nodes ?? []);
+  const [menu, setMenu] = useState<{ id: string; kind: MenuKind } | null>(null);
+  const [renameId, setRenameId] = useState<string | null>(null);
+  const [inlineId, setInlineId] = useState<string | null>(null);
+  const [confirmId, setConfirmId] = useState<string | null>(null);
+  const [undo, setUndo] = useState<UndoBar | null>(null);
+  const [draggingId, setDraggingId] = useState<string | null>(null);
+  const [drop, setDrop] = useState<{ id: string; after: boolean } | null>(null);
+  const [nameError, setNameError] = useState(false);
+  const [renameIntent, setRenameIntent] = useState<RenameIntent>('stay');
+  const [versionFor, setVersionFor] = useState<string | null>(null);
+  const [preview, setPreview] = useState<ChapterVersion | null>(null);
+  const [deletedOpen, setDeletedOpen] = useState(false);
+  const [editorEpoch, setEditorEpoch] = useState(0);
+  const [freshChapterId, setFreshChapterId] = useState<string | null>(null);
+  const [highlightId, setHighlightId] = useState<string | null>(chapterId ?? null);
+  const [cardJumpTarget, setCardJumpTarget] = useState<CardJumpTarget | null>(null);
+  const cardJumpSeqRef = useRef(0);
+  const handleJumpToCard = ({ categoryId, cardId }: { categoryId: string; cardId: string }) => {
+    cardJumpSeqRef.current += 1;
+    setCardJumpTarget({ categoryId, cardId, seq: cardJumpSeqRef.current });
+  };
+  const clearCardJump = () => setCardJumpTarget(null);
+  const pendingScroll = useRef<string | null>(null);
+  const restoredKey = useRef<string | null>(null);
+  const dragSession = useRef<DragState>({ dragId: null, drop: null });
+  const undoAction = useRef<(() => void) | null>(null);
+  const restoringDeletedIdsRef = useRef(new Set<string>());
+  nodesRef.current = project?.nodes ?? [];
+  // WO-63：全書搜尋。放在寫作頁，換章不會不見；離開寫作頁就一起清掉。
+  // WO-148：目錄區塊現在看不看得到（依既有版面規則：手機直拿選章後被正文取代；
+  // 橫拿與中等沒選章時是整頁、選章後是抽屜；寬版看左欄開關）。
+  const treeVisible = isTreeVisible(layoutMode, Boolean(chapterId), sidePanels.left);
+  const search = useBookSearch(project, chapterId, treeVisible);
+  const searchInLeft = search.open && search.side === 'left';
+
+  const showOrganize = organizing;
+
+  // WO-148：左側目錄區塊停在「目錄」還是「大綱」。記在 sessionStorage，從正文返回時不會掉回錯誤的分頁。
+  const [tabState, setTabState] = useState<{ projectId: string; tab: LeftTab }>(() => ({
+    projectId,
+    tab: loadTreeTab(sessionStoreOrNull(), projectId),
+  }));
+  const leftTab: LeftTab =
+    tabState.projectId === projectId ? tabState.tab : loadTreeTab(sessionStoreOrNull(), projectId);
+  // 從大綱按「整理目錄」進來的，整理完要回到大綱。
+  const [organizeFromOutline, setOrganizeFromOutline] = useState(false);
+  // 大綱只在目錄區塊真的看得到時才掛載（不是隱藏）：目錄收起、被正文取代時整個卸載，不再算字數與預覽。
+  // 記住的分頁（leftTab）不因此改變。
+  const showOutline = shouldMountOutline({ treeVisible, organizing: showOrganize, searchInLeft, tab: leftTab });
+  const shownTab: LeftTab = searchInLeft ? 'search' : leftTab === 'outline' ? 'outline' : 'tree';
+  // 回到目錄區塊（或重新掛載大綱）時，先把正文還沒送出的字交出去，大綱才是最新的。
+  useEffect(() => {
+    if (showOutline) flushLiveDraftNow();
+  }, [showOutline]);
+  // 記住的分頁是「搜尋」：回到寫作頁時（例如從檔案頁回來）目錄區塊停在搜尋，輸入欄是空的。只還原一次。
+  const searchRestored = useRef(false);
+  useEffect(() => {
+    if (searchRestored.current || !treeVisible) return;
+    searchRestored.current = true;
+    if (leftTab === 'search' && !search.open) search.openSearchInTree();
+    // 只在第一次看得到目錄時還原
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [treeVisible]);
+  // 目錄區塊裡的搜尋不再顯示（點結果進正文、換成目錄／大綱分頁、目錄被收起）後，記憶改回目錄；
+  // 沒顯示過（重新掛載、還原前）不動記憶。
+  const searchWasInLeft = useRef(false);
+  useEffect(() => {
+    const next = tabAfterSearchLeft(leftTab, searchWasInLeft.current, searchInLeft);
+    searchWasInLeft.current = searchInLeft;
+    if (next !== leftTab) chooseLeftTab(next);
+    // 只看搜尋是否顯示在目錄區塊
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchInLeft]);
+  function chooseLeftTab(tab: LeftTab, persist = true) {
+    setTabState({ projectId, tab });
+    if (persist) saveTreeTab(sessionStoreOrNull(), projectId, tab);
+  }
+
+  useEffect(() => {
+    if (!undo) return;
+    const timer = window.setTimeout(() => setUndo(null), 10000);
+    return () => window.clearTimeout(timer);
+  }, [undo]);
+
+  useEffect(() => {
+    setMenu(null);
+  }, [chapterId]);
+
+  useLayoutEffect(() => {
+    if (!project) return;
+    if (chapterId) {
+      restoredKey.current = null;
+      return;
+    }
+    const token = `${project.id}:tree`;
+    if (restoredKey.current === token) return;
+    const place = loadTreePlace(window.sessionStorage, project.id);
+    if (!place) {
+      restoredKey.current = token;
+      return;
+    }
+    const alive = findNode(project.nodes, place.nodeId) ? place.nodeId : place.prevId;
+    if (!alive || !findNode(project.nodes, alive)) {
+      restoredKey.current = token;
+      return;
+    }
+    const expanded = expandToNode(project.nodes, alive);
+    if (JSON.stringify(expanded) !== JSON.stringify(project.nodes)) {
+      actions.setNodes(project.id, expanded);
+      return;
+    }
+    const pane = scrollRef.current;
+    const row = pane?.querySelector<HTMLElement>(`[data-node-id="${alive}"]`);
+    if (pane && row) pane.scrollTop = scrollTopForRow(row.offsetTop, place.offset);
+    setHighlightId(alive);
+    restoredKey.current = token;
+  }, [chapterId, project, actions]);
+
+  // WO-65：若是因為記住的那一章被刪了才回到目錄，就打開目錄、停在仍存在的附近項目，不停在失效的正文。
+  // （手機直拿要經過目錄頁才看得到分頁，所以只是經過目錄頁不改記住的那一章。）
+  const nearHandledKey = useRef<string | null>(null);
+  const [deletedPanelOpenKey, setDeletedPanelOpenKey] = useState<string | null>(null);
+  useLayoutEffect(() => {
+    if (!project || chapterId) {
+      nearHandledKey.current = null;
+      return;
+    }
+    const token = `${project.id}:near`;
+    if (nearHandledKey.current === token) return;
+    const place = readWritePlace(project.id);
+    if (!place || !place.chapterOpen || findNode(project.nodes, place.chapterId)) {
+      nearHandledKey.current = token;
+      return;
+    }
+    const near = aliveNearId(project.nodes, place);
+    if (near) {
+      const expanded = expandToNode(project.nodes, near);
+      if (JSON.stringify(expanded) !== JSON.stringify(project.nodes)) {
+        actions.setNodes(project.id, expanded);
+        return;
+      }
+      const row = scrollRef.current?.querySelector<HTMLElement>(`[data-node-id="${near}"]`);
+      row?.scrollIntoView({ block: 'center' });
+      setHighlightId(near);
+    }
+    if (layoutMode !== 'phone-portrait' && !sidePanels.left) setDeletedPanelOpenKey(token);
+    nearHandledKey.current = token;
+    markWriteChapterOpen(project.id, false);
+  }, [chapterId, project, actions, layoutMode, sidePanels.left]);
+  useEffect(() => {
+    if (!deletedPanelOpenKey) return;
+    setDeletedPanelOpenKey(null);
+    openPanel('left');
+  }, [deletedPanelOpenKey, openPanel]);
+
+  useLayoutEffect(() => {
+    const id = pendingScroll.current;
+    if (!id || !scrollRef.current) return;
+    const row = scrollRef.current.querySelector<HTMLElement>(`[data-node-id="${id}"]`);
+    row?.scrollIntoView({ block: 'nearest' });
+    pendingScroll.current = null;
+  });
+
+  useEffect(() => {
+    if (!draggingId || !project) return;
+    dragSession.current = reduceDrag({ dragId: null, drop: null }, { type: 'start', id: draggingId }).state;
+    const move = (event: PointerEvent) => {
+      const pane = scrollRef.current;
+      if (!pane) return;
+      const rect = pane.getBoundingClientRect();
+      if (event.clientY < rect.top + 56) pane.scrollTop -= 16;
+      if (event.clientY > rect.bottom - 56) pane.scrollTop += 16;
+      const rows = [...pane.querySelectorAll<HTMLElement>('[data-node-id]')];
+      const hit = rows.find((row) => {
+        const box = row.getBoundingClientRect();
+        return event.clientY >= box.top && event.clientY <= box.bottom;
+      });
+      if (!hit?.dataset.nodeId) return;
+      const box = hit.getBoundingClientRect();
+      const step = reduceDrag(dragSession.current, {
+        type: 'hover',
+        drop: { id: hit.dataset.nodeId, after: event.clientY > box.top + box.height / 2 },
+      });
+      dragSession.current = step.state;
+      setDrop(step.state.drop);
+    };
+    const finish = (type: 'pointerup' | 'pointercancel' | 'lostpointercapture') => {
+      const step = reduceDrag(dragSession.current, { type });
+      dragSession.current = step.state;
+      setDraggingId(step.state.dragId);
+      setDrop(step.state.drop);
+      if (!step.move) return;
+      const nodes = nodesRef.current;
+      const target = resolveDrop(nodes, step.move.dragId, step.move.drop.id, step.move.drop.after);
+      if (!target) return;
+      const next = moveNode(nodes, step.move.dragId, target.parentId, target.index);
+      if (!next || JSON.stringify(next) === JSON.stringify(nodes)) return;
+      const title = findNode(nodes, step.move.dragId)?.title ?? '';
+      const location = locateNode(nodes, step.move.dragId);
+      setUndo({
+        text: treeMovedToast(title),
+        token: Date.now(),
+        structure: location
+          ? { kind: 'move', id: step.move.dragId, parentId: location.parentId, index: location.index }
+          : undefined,
+      });
+      actions.setNodes(project.id, next);
+      pendingScroll.current = step.move.dragId;
+    };
+    const onUp = () => finish('pointerup');
+    const onCancel = () => finish('pointercancel');
+    const onLost = () => finish('lostpointercapture');
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onCancel);
+    window.addEventListener('lostpointercapture', onLost, true);
+    return () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onCancel);
+      window.removeEventListener('lostpointercapture', onLost, true);
+    };
+  }, [draggingId, actions, project]);
+
+  useEffect(() => {
+    if (!desktop || !project) return;
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target;
+      if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) return;
+      if ((event.key === 'z' || event.key === 'Z') && (event.ctrlKey || event.metaKey) && undoAction.current) {
+        event.preventDefault();
+        undoAction.current();
+        return;
+      }
+      if (multi.active) return;
+      // WO-124：復原照常；焦點在目錄內的新增按鈕時，才不拿節點快捷鍵（F2、Delete、Alt+方向）去動別的節點。
+      if (target instanceof Element && target.closest('.tree-inline-add')) return;
+      const id = pickedId ?? highlightId;
+      if (!id) return;
+      if (event.key === 'F2') {
+        event.preventDefault();
+        setInlineId(id);
+      } else if (event.key === 'Delete') {
+        event.preventDefault();
+        requestDelete(id);
+      } else if (event.altKey && event.key === 'ArrowUp') {
+        event.preventDefault();
+        shift(id, -1);
+      } else if (event.altKey && event.key === 'ArrowDown') {
+        event.preventDefault();
+        shift(id, 1);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+
+  if (!project) return <ManuscriptNotFound />;
+  const book = project;
+
+  const picked = pickedId ? findNode(book.nodes, pickedId) : null;
+  const menuNode = menu ? findNode(book.nodes, menu.id) : null;
+  const confirmNode = confirmId ? findNode(book.nodes, confirmId) : null;
+  const renameNodeNow = renameId ? findNode(book.nodes, renameId) : null;
+  const chapter = chapterId ? findNode(book.nodes, chapterId) : null;
+  const volumes = book.nodes.filter((node) => node.type === 'folder');
+
+  function remember(id: string) {
+    setMenu(null);
+    const pane = scrollRef.current;
+    const row = pane?.querySelector<HTMLElement>(`[data-node-id="${id}"]`);
+    const offset = row && pane ? row.getBoundingClientRect().top - pane.getBoundingClientRect().top : 0;
+    const location = locateNode(book.nodes, id);
     let prevId: string | null = null;
     if (location) {
       const list = location.parentId
