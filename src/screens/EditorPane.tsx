@@ -1,4 +1,1021 @@
-[... earlier output omitted: 1018 lines, 36958 characters dropped from the start ...]
+import {
+  keepBodyFocusOnPointerDown,
+  refocusBodyIfLost,
+  snapshotForCardsClose,
+} from '../editor/bodyFocusGuard';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { useFocusEscape } from './useFocusEscape';
+import { DailyProgressBar } from '../components/DailyProgressBar';
+import { FormatLayer, FormatMoreButton, FormatNotice, useFormatTools, type FormatExtraMenuItem } from '../components/FormatTools';
+import '../components/formatTools.css';
+import { TrashCornerNotice } from '../components/TrashCornerNotice';
+import { TrashSelectionNotice } from '../components/TrashSelectionNotice';
+import { TrashSheet } from '../components/TrashSheet';
+import '../components/trashSheet.css';
+import {
+  ManuscriptVersionSheet,
+  type DiscardVersionActionResult,
+  type SaveVersionActionResult,
+  type SaveVersionOptions,
+  type UndoDiscardVersionActionResult,
+  type UpdateVersionNoteActionResult,
+} from '../components/ManuscriptVersionSheet';
+import { VersionRestoreNotice } from '../components/VersionRestoreNotice';
+import '../components/manuscriptVersionSheet.css';
+import { BackIcon, CardsIcon, FocusIcon, LightbulbIcon, ListTreeIcon } from '../components/Icons';
+import { QuickIdeaSheet } from '../components/QuickIdeaSheet';
+import { QuickIdeaNotice } from '../components/QuickIdeaNotice';
+import '../components/quickIdea.css';
+import {
+  createQuickIdeaPlaceGuard,
+  isQuickIdeaAvailable,
+  persistPlaceOnBodyBlur,
+  persistScrollPlace,
+  settleQuickIdeaSession,
+  startTailWatch,
+  tryEnterQuickIdea,
+  type QuickIdeaPlaceGuard,
+} from '../editor/quickIdeaPlaceGuard';
+import { QUICK_IDEA_COMPOSING_TOAST, QUICK_IDEA_OPEN_LABEL } from '../copy/quickIdeaCopy';
+import { runReminderSave, StaleSaveReminder, useStaleSaveTick } from '../components/StaleSaveReminder';
+import { SaveHeaderStatus } from '../components/SaveHeaderStatus';
+import { StatusBadge } from '../components/StatusBadge';
+import { WritingCardsDrawer, type CardJumpTarget } from '../components/WritingCardsDrawer';
+import { TermAutocompleteBar } from '../components/TermAutocompleteBar';
+import type { BookSearchController } from '../components/BookSearchPanelState';
+import { SearchIcon, SearchThumbNav, useEditorSearch } from '../components/BookSearchPanelParts';
+import '../components/BookSearchPanel.css';
+import { DictButton, DictOfflineNotice } from '../components/DictButton';
+import { dictPlacement } from '../dictionary/dictPlacement';
+import { useDictNotice } from '../dictionary/useDictNotice';
+import { useDictSelection } from '../dictionary/useDictSelection';
+import { BOOK_SEARCH_OPEN_ARIA } from '../copy/bookSearchCopy';
+import {
+  FOCUS_MODE_LANDSCAPE_ENTER_ARIA,
+  FOCUS_MODE_THUMB_ENTER_LABEL,
+} from '../copy/focusModeCopy';
+import {
+  EDITOR_PLACEHOLDER,
+  FLOATING_CHAPTER_TREE_ARIA,
+  FLOATING_VIEW_CARDS_ARIA,
+  FOCUS_MODE_ENTER_BUTTON,
+  FOCUS_MODE_EXIT_BUTTON,
+  BACK_TO_CHAPTER_TREE_ARIA,
+  OPEN_CHAPTER_TREE_ARIA,
+  todayWordsLabel,
+  TREE_DRAWER_BUTTON,
+  TREE_NEXT_CHAPTER,
+  TREE_PREV_CHAPTER,
+  VIEW_CARDS_BUTTON,
+} from '../copy/userFacing';
+import { bookArchive } from '../db/chapterArchive';
+import { generateUuidV4 } from '../db/extensionMeta';
+import type { ChapterNode } from '../data/demo';
+import { canPickLocalFiles } from '../db/browserDisk';
+import { lastExternalFileSaveMs, resolveHeaderSaveDisplay } from '../domain/autoSave';
+import { isBuiltinSampleBook } from '../domain/builtinSampleBook';
+import { neighborChapterId } from '../domain/chapterOps';
+import { sessionVersions, VERSION_INTERVAL_MS, withVersion } from '../domain/chapterVersions';
+import { latestSaveTimestamp } from '../domain/saveClock';
+import { hasBodyText, staleSaveDays } from '../domain/staleSaveReminder';
+import {
+  appendToChapterEndPlan,
+  computePutBackPlan,
+  createTrashItem,
+  extractTrashAnchor,
+  insertTrashItemWithLimit,
+  isTrashOriginalNodeAlive,
+  nextTrashSortOrder,
+  type TrashItem,
+  type TrashPutBackPlan,
+} from '../domain/trash';
+import { countWords, createWordCountTracker } from '../domain/wordCount';
+import { versionsForChapter, type ManuscriptVersion } from '../domain/manuscriptVersions';
+import {
+  VERSION_EVICTED_HINT,
+  VERSION_MENU_OPEN,
+  VERSION_BOOK_RESTORE_OVER_LIMIT_TOAST,
+  VERSION_RESTORE_OVER_LIMIT_TOAST,
+  VERSION_UNDO_COMPOSING_TOAST,
+  VERSION_UNDO_INVALID_TOAST,
+  VERSION_UNDONE_TOAST,
+  versionMenuBadge,
+} from '../copy/manuscriptVersionCopy';
+import {
+  executeVersionRestore,
+  executeVersionRestoreUndo,
+  type VersionRestoreFlowDeps,
+  type VersionRestoreOutcome,
+} from '../editor/versionRestoreFlow';
+import type { TrashCapturePayload } from '../editor/trashCapture';
+import {
+  TRASH_CORNER_ADDED,
+  TRASH_MENU_MOVE_SELECTION,
+  TRASH_MENU_OPEN,
+  TRASH_MOVE_COMPOSING_TOAST,
+  TRASH_MOVE_READONLY_TOAST,
+  TRASH_PUT_BACK_END_TOAST,
+  TRASH_PUT_BACK_ORIGINAL_TOAST,
+  trashBlockedMessage,
+  trashCornerAddedWithEvict,
+  trashMenuBadge,
+  trashPutBackPickedToast,
+} from '../copy/trashCopy';
+import {
+  captureCaretSnapshot,
+  COMPOSITION_TIMEOUT_MS,
+  handleCardsPointerDown,
+  restoreCaretSnapshot,
+  shouldCancelPendingOpen,
+  type WritingCaretSnapshot,
+} from '../domain/writingCards';
+import { writingPlaceLabel } from '../copy/writingCardEditCopy';
+import { measureCaret, restorePanelRoom, revealCaret, revealCaretAbovePanel } from '../editor/caret';
+import {
+  flushCardEdit,
+  getCardEditSnapshot,
+  registerBodyPrepare,
+  subscribeCardEdit,
+} from '../state/writingCardEditSession';
+import { focusWritingBody } from '../editor/focusWriting';
+import { flushLiveDraftNow } from '../editor/liveDraft';
+import { useWritingKeyboard } from '../editor/useWritingKeyboard';
+import { useWritingSurface } from '../editor/useWritingSurface';
+import {
+  applyBodyFontCaretAnchor,
+  bodyFontCaretNeedsScroll,
+  rememberBodyFontCaret,
+} from '../layout/bodyFontScale';
+import {
+  CompositionActionQueue,
+  handleEditorLayoutChange,
+  INITIAL_LANDSCAPE_EXIT_STATE,
+  LANDSCAPE_EXIT_TIMEOUT_MS,
+  landscapeExitReducer,
+  useLayout,
+} from '../layout';
+import { useHalfWidthReminder as useHalfWidthSetting } from '../state/halfWidthReminder';
+import { useSymbolBarSetting } from '../state/symbolBarSetting';
+import { SymbolBar } from '../components/SymbolBar';
+import {
+  SYMBOL_BAR_COMPOSING_TOAST,
+  SYMBOL_BAR_MENU_HIDE,
+  SYMBOL_BAR_MENU_SHOW,
+} from '../copy/symbolBarCopy';
+import {
+  getProjectChapterVersionRead,
+  getProjectChapterVersions,
+  getProjectTrash,
+  getProjectTrashRead,
+  isProjectChapterVersionsReadOnly,
+  isProjectTrashReadOnly,
+  useProject,
+  useSample,
+} from '../state/sampleStore';
+import {
+  caretToRestore,
+  nearIdsOf,
+  patchCardsPlace,
+  readCardsPlace,
+  readWritePlace,
+  saveWritePlace,
+  scrollTopToRestore,
+  selectionPatch,
+} from '../state/navMemory';
+import { editorSaveStatus, unifiedFocusSaveLabel } from './editorSaveStatus';
+import {
+  HalfWidthBadge,
+  HalfWidthBubble,
+  HalfWidthOverlay,
+  HalfWidthStrip,
+  useHalfWidthReminder,
+} from './HalfWidthReminder';
+import './focusMode.css';
+
+export function resolveVersionRestoreToast(outcome: VersionRestoreOutcome): string | null {
+  if (outcome.status !== 'restored') return null;
+  if (outcome.overLimit) return VERSION_RESTORE_OVER_LIMIT_TOAST;
+  // WO-150：全書因這份自動保存暫時超過上限，照留，只提醒抽空整理。
+  if (outcome.autoSave.bookOverLimit) return VERSION_BOOK_RESTORE_OVER_LIMIT_TOAST;
+  if (
+    outcome.autoSave.evictedCount > 0 ||
+    outcome.autoSave.noticeCode === 'auto-saved-evicted-oldest'
+  ) {
+    return VERSION_EVICTED_HINT;
+  }
+  return null;
+}
+
+/** WO-147 M4：游標一直在動時，記住寫作位置合併成約這麼久一次（毫秒）。 */
+export const WRITE_PLACE_SELECTION_MS = 500;
+
+export function EditorPane({
+  projectId,
+  chapter,
+  search,
+  cardJumpTarget,
+  onJumpToCard,
+  onClearCardJump,
+}: {
+  projectId: string;
+  chapter: ChapterNode;
+  /** WO-63：全書搜尋（由寫作頁提供；沒有時不顯示入口） */
+  search?: BookSearchController;
+  /** WO-146：由外部（寬版右欄）同步抽屜跳卡目標。 */
+  cardJumpTarget?: CardJumpTarget | null;
+  onJumpToCard?: (target: { categoryId: string; cardId: string }) => void;
+  onClearCardJump?: () => void;
+}) {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const focusWriting = Boolean((location.state as { focusWriting?: boolean } | null)?.focusWriting);
+  const didFocusBody = useRef(false);
+  const sample = useSample();
+  const { actions, state, isGlowing } = sample;
+  const autoSaveStatusOf = sample.autoSaveStatusOf;
+  const lastSaveWasAutoOf = sample.lastSaveWasAutoOf;
+  const project = useProject(projectId);
+  const [focused, setFocused] = useState(false);
+  const keyboard = useWritingKeyboard(focused);
+  const keyboardOpen = keyboard.compact;
+  // WO-147 H3：本章字數記住上次的數字，只依這次改動加減；defaultValue 只在開章時給一次。
+  const chapterKey = `${projectId}/${chapter.id}`;
+  const chapterText = chapter.content ?? '';
+  const wordTrackerRef = useRef<ReturnType<typeof createWordCountTracker> | null>(null);
+  if (!wordTrackerRef.current) wordTrackerRef.current = createWordCountTracker();
+  const chapterWordCount = wordTrackerRef.current.read(chapterKey, chapterText);
+  const openTextRef = useRef<{ key: string; text: string } | null>(null);
+  const userTouchedRef = useRef(false);
+  if (!openTextRef.current || openTextRef.current.key !== chapterKey) {
+    openTextRef.current = { key: chapterKey, text: chapterText };
+    userTouchedRef.current = false;
+  }
+  const openingText = openTextRef.current.text;
+  const onUserEditRef = useRef<(() => void) | null>(null);
+  const onTrashCaptureRef = useRef<((payload: TrashCapturePayload) => string | null) | null>(null);
+  const onTrashUndoRef = useRef<((itemId: string) => void) | null>(null);
+  const autocompleteFallbackRef = useRef<((selection: { start: number; end: number }) => void) | null>(
+    null,
+  );
+  const { ref, replaceText, insertSymbol } = useWritingSurface({
+    bookId: projectId,
+    chapterId: chapter.id,
+    openingText: chapter.content ?? '',
+    onCommit: (text, options) => actions.commitText(projectId, chapter.id, text, options),
+    onLarge: actions.noteLarge,
+    onDuration: actions.addDuration,
+    onToast: (message) => actions.toast(message),
+    onUserEdit: () => onUserEditRef.current?.(),
+    onTrashCapture: (payload) => onTrashCaptureRef.current?.(payload) ?? null,
+    onTrashUndo: (itemId) => onTrashUndoRef.current?.(itemId),
+    fallbackInputRef: autocompleteFallbackRef,
+  });
+  const goal = state.schedule.open?.goals.at(-1)?.goal ?? state.schedule.defaultGoal;
+  const todayWords = state.schedule.open?.wordCount ?? 0;
+  const meta = state.saveMeta[projectId] ?? {
+    lastAutoSaveMs: null,
+    lastManualSaveMs: null,
+    lastExportMs: null,
+    lastProjectSaveMs: null,
+  };
+  const saveStatus = editorSaveStatus({
+    directWriteback: canPickLocalFiles(),
+    lastSaveMs: latestSaveTimestamp(meta),
+    lastExportMs: meta.lastExportMs,
+    now: new Date(),
+  });
+  // WO-98：空稿子（全書沒有任何正文）沒有東西可存，不提醒；範例書沒有起算時間，也不提醒。
+  useStaleSaveTick();
+  const staleDays =
+    project && hasBodyText(project.nodes)
+      ? staleSaveDays({
+          lastProjectSaveMs: meta.lastProjectSaveMs,
+          lastExportMs: meta.lastExportMs,
+          startedMs: state.startedById[projectId],
+          nowMs: Date.now(),
+        })
+      : null;
+  const saveFromReminder = () => void runReminderSave(canPickLocalFiles(), actions);
+  const isSample = isBuiltinSampleBook(project);
+  const autoSaveStatus = autoSaveStatusOf ? autoSaveStatusOf(projectId) : 'unsupported';
+  const stashFailed = sample.stashFailedOf ? sample.stashFailedOf(projectId) : false;
+  const lastFileSaveMs = lastExternalFileSaveMs(meta);
+  const headerKind = resolveHeaderSaveDisplay({
+    isSample,
+    autoSaveStatus,
+    staleDays,
+    lastFileSaveMs,
+    stashFailed,
+  });
+  const headerHasSubRow = headerKind !== 'none';
+  const showFooterSaveStatus = headerKind === 'none';
+  const focusBottomSaveText = unifiedFocusSaveLabel({
+    headerKind,
+    isSample,
+    staleDays,
+    lastFileSaveMs,
+    autoSaveActive: autoSaveStatus === 'active',
+    lastSaveWasAuto: lastSaveWasAutoOf ? lastSaveWasAutoOf(projectId) : false,
+    lastLocalSaveMs: latestSaveTimestamp(meta),
+  });
+  const titleRef = useRef(chapter.title);
+  titleRef.current = chapter.title;
+  const rememberRef = useRef(actions.rememberPlace);
+  rememberRef.current = actions.rememberPlace;
+  const prevId = project ? neighborChapterId(project.nodes, chapter.id, -1) : null;
+  const nextId = project ? neighborChapterId(project.nodes, chapter.id, 1) : null;
+  // WO-166：只有一個可寫的章（單篇）時，直放底列不放上一章／下一章
+  const showChapterArrows = Boolean(prevId || nextId);
+
+  const [isCardsOpen, setIsCardsOpen] = useState(false);
+  const [localCardJump, setLocalCardJump] = useState<CardJumpTarget | null>(null);
+  const localJumpSeqRef = useRef(0);
+  // WO-65：記住這一章的游標、選取、捲動與離開前鍵盤狀態（每本書各一份，存在這個裝置）
+  const nodesRef = useRef(project?.nodes ?? []);
+  nodesRef.current = project?.nodes ?? [];
+  /** 最近一次按下（手指或滑鼠）當下正文是否在打字；切頁造成失焦之前就記下 */
+  const typingAtPointerRef = useRef(false);
+  const writePlaceReadyRef = useRef(false);
+  /**
+   * 放回捲動後短暫維持：版面、字型載入或既有的「游標露出」可能把捲動推走，
+   * 使用者還沒動手前再放回一次；這段期間也不把被推走的位置記下來。
+   */
+  const settleScrollRef = useRef<{ top: number; until: number } | null>(null);
+  /**
+   * 使用者自己捲到的位置與當時的正文框寬度。目錄抽屜讓位等版面變化會讓正文換行、捲動跟著變，
+   * 那不是使用者捲的，不覆蓋這個位置；使用者在新寬度下自己捲動或打字才更新。
+   */
+  const userScrollRef = useRef<{ top: number; width: number; max: number } | null>(null);
+  const userActiveAtRef = useRef(0);
+  const saveWritePlaceNow = (keyboard?: boolean) => {
+    const el = ref.current;
+    if (!el || !writePlaceReadyRef.current) return;
+    const settle = settleScrollRef.current && Date.now() < settleScrollRef.current.until ? settleScrollRef.current : null;
+    const width = el.clientWidth;
+    const userMoved = Date.now() - userActiveAtRef.current < 1000;
+    if (!settle && (userMoved || !userScrollRef.current || userScrollRef.current.width === width)) {
+      userScrollRef.current = { top: Math.round(el.scrollTop), width, max: Math.max(0, el.scrollHeight - el.clientHeight) };
+    }
+    const scroll = userScrollRef.current ?? { top: Math.round(el.scrollTop), width, max: 0 };
+    saveWritePlace(projectId, {
+      chapterId: chapter.id,
+      chapterOpen: true,
+      selectionStart: el.selectionStart ?? 0,
+      selectionEnd: el.selectionEnd ?? 0,
+      scrollTop: settle ? settle.top : scroll.top,
+      scrollWidth: scroll.width,
+      scrollMax: scroll.max,
+      keyboard: keyboard ?? (typeof document !== 'undefined' && document.activeElement === el),
+      nearIds: nearIdsOf(nodesRef.current, chapter.id),
+    });
+  };
+  const saveWritePlaceRef = useRef(saveWritePlaceNow);
+  saveWritePlaceRef.current = saveWritePlaceNow;
+  const {
+    mode: layoutMode,
+    sidePanels,
+    openPanel,
+    closePanel,
+    togglePanel,
+    focusMode,
+    enterFocusMode,
+    exitFocusMode,
+    bodyFontScale,
+    pointer,
+  } = useLayout();
+  const [halfWidthOn] = useHalfWidthSetting();
+  // WO-142：全形標點列開關（手指裝置預設開、滑鼠預設關；使用者選過就以選的為準）
+  const [symbolBarEnabled, setSymbolBarEnabled] = useSymbolBarSetting(pointer);
+  // WO-105：查字典（只觀察選取；位置只看現有版面判斷）
+  const dict = useDictSelection('body', ref);
+  const dictNotice = useDictNotice();
+  const dictWhere = dictPlacement({
+    layoutMode,
+    focusMode,
+    landscapeTyping: keyboard.landscape,
+  });
+  const dictVisible = dict.visible;
+  const dictTopbarClass = dictVisible && dictWhere === 'topbar' ? ' has-dict-button' : '';
+  const hideDictNotice = dictNotice.hide;
+  useEffect(() => {
+    // 選取改變（或不再可查）時，沒網路提示可以消失
+    hideDictNotice();
+  }, [dict.word, dictVisible, hideDictNotice]);
+  const halfWidth = useHalfWidthReminder({
+    textareaRef: ref,
+    bookId: projectId,
+    chapterId: chapter.id,
+    enabled: halfWidthOn,
+    focusMode,
+    bodyFontScale,
+    layoutMode,
+    replaceText,
+  });
+  const bodyFontScaleRef = useRef(bodyFontScale);
+  bodyFontScaleRef.current = bodyFontScale;
+  const prevLayoutModeRef = useRef(layoutMode);
+  const prevFocusModeRef = useRef(focusMode);
+  const compositionQueue = useRef(new CompositionActionQueue()).current;
+  const caretSnapshotRef = useRef<WritingCaretSnapshot | null>(null);
+  const capturedSnapshotRef = useRef<WritingCaretSnapshot | null>(null);
+  const isComposingRef = useRef(false);
+  const pendingOpenAfterCompositionRef = useRef(false);
+  const pendingTimerRef = useRef<number | null>(null);
+  // WO-63：搜尋接上正文框（讀最新正文、整段換字、等組字送出、跳到那一處與反白）
+  const searchHooks = useEditorSearch({
+    search,
+    chapterId: chapter.id,
+    textareaRef: ref,
+    isComposingRef,
+    replaceText,
+  });
+
+  // WO-138：刪稿暫存區狀態、自動收集／撤回、手動送入與角落提示
+  const trashRead = getProjectTrashRead(state, projectId);
+  const trashItems = getProjectTrash(state, projectId);
+  const trashReadOnly = isProjectTrashReadOnly(state, projectId);
+  const [trashOpen, setTrashOpen] = useState(false);
+
+  // WO-140：稿子版本狀態與還原／versionRestoreUndo 接線
+  const versionRead = getProjectChapterVersionRead(state, projectId);
+  const currentChapterVersions = versionsForChapter(
+    getProjectChapterVersions(state, projectId),
+    chapter.id,
+  );
+  const [versionsOpen, setVersionsOpen] = useState(false);
+  const versionSheetOpenedForRef = useRef({ projectId, chapterId: chapter.id });
+  const stateRef = useRef(state);
+  stateRef.current = state;
+  const actionsRef = useRef(actions);
+  actionsRef.current = actions;
+  const projectIdRef = useRef(projectId);
+  projectIdRef.current = projectId;
+  const chapterIdRef = useRef(chapter.id);
+  chapterIdRef.current = chapter.id;
+  // WO-144：記靈感。頁首燈泡與「⋯」選單項共用 openQuickIdea；存好後的提示記著那張卡與分類。
+  const [quickIdeaOpen, setQuickIdeaOpen] = useState(false);
+  const quickIdeaGuardRef = useRef<QuickIdeaPlaceGuard>(createQuickIdeaPlaceGuard());
+  const [quickIdeaNotice, setQuickIdeaNotice] = useState<{
+    cardId: string;
+    categoryCode: string;
+    token: number;
+  } | null>(null);
+  const [trashNotice, setTrashNotice] = useState<{
+    itemId: string | null;
+    message: string;
+    token: number;
+  } | null>(null);
+  const menuSelectionRef = useRef<{
+    start: number;
+    end: number;
+    valueSnapshot: string;
+  } | null>(null);
+  const [menuSelection, setMenuSelection] = useState<{
+    start: number;
+    end: number;
+    valueSnapshot: string;
+  } | null>(null);
+  const [selectionWordCount, setSelectionWordCount] = useState<number | null>(null);
+  const syncSelectionWordCount = () => {
+    const el = ref.current;
+    if (!el || isComposingRef.current || document.activeElement !== el) {
+      setSelectionWordCount(null);
+      return;
+    }
+    const start = el.selectionStart ?? 0;
+    const end = el.selectionEnd ?? start;
+    if (end <= start) {
+      setSelectionWordCount(null);
+      return;
+    }
+    setSelectionWordCount(countWords(el.value.slice(start, end)));
+  };
+  const syncSelectionRef = useRef(syncSelectionWordCount);
+  syncSelectionRef.current = syncSelectionWordCount;
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const sync = () => syncSelectionRef.current();
+    const clear = () => setSelectionWordCount(null);
+    const onSelectionChange = () => {
+      if (document.activeElement === el) sync();
+    };
+    const events: Array<[string, () => void]> = [
+      ['select', sync],
+      ['pointerup', sync],
+      ['keyup', sync],
+      ['input', sync],
+      ['focus', sync],
+      ['blur', clear],
+      ['compositionstart', clear],
+      ['compositionend', sync],
+    ];
+    for (const [name, handler] of events) el.addEventListener(name, handler);
+    document.addEventListener('selectionchange', onSelectionChange);
+    return () => {
+      for (const [name, handler] of events) el.removeEventListener(name, handler);
+      document.removeEventListener('selectionchange', onSelectionChange);
+      setSelectionWordCount(null);
+    };
+  }, [ref, chapter.id]);
+
+  useEffect(() => {
+    syncSelectionRef.current();
+  }, [chapter.content, trashOpen, versionsOpen, focusMode]);
+
+  useEffect(() => {
+    if (!quickIdeaNotice) return;
+    const timer = window.setTimeout(() => {
+      setQuickIdeaNotice((prev) => (prev && prev.token === quickIdeaNotice.token ? null : prev));
+    }, 8000);
+    return () => window.clearTimeout(timer);
+  }, [quickIdeaNotice]);
+
+  const showSelectionNotice = !focusMode && !trashOpen && !versionsOpen && selectionWordCount !== null;
+
+  useEffect(() => {
+    if (!trashNotice) return;
+    const timer = window.setTimeout(() => {
+      setTrashNotice((prev) => (prev && prev.token === trashNotice.token ? null : prev));
+    }, 5000);
+    return () => window.clearTimeout(timer);
+  }, [trashNotice]);
+
+  useEffect(() => {
+    if (focusMode) {
+      setTrashOpen(false);
+      setVersionsOpen(false);
+    }
+  }, [focusMode]);
+
+  const captureMenuSelection = (event?: React.PointerEvent<HTMLButtonElement>) => {
+    const el = ref.current;
+    if (!el) return;
+    if (event && event.type === 'pointerdown') {
+      keepBodyFocusOnPointerDown(el, event);
+    }
+    const start = el.selectionStart ?? 0;
+    const end = el.selectionEnd ?? start;
+    const snapshot = { start, end, valueSnapshot: el.value };
+    menuSelectionRef.current = snapshot;
+    setMenuSelection(snapshot);
+  };
+
+  const hasMenuSelection = Boolean(
+    menuSelection &&
+      menuSelection.end > menuSelection.start &&
+      countWords(menuSelection.valueSnapshot.slice(menuSelection.start, menuSelection.end)) > 0,
+  );
+
+  onTrashCaptureRef.current = (payload) => {
+    if (isProjectTrashReadOnly(state, projectId)) return null;
+    const itemId = generateUuidV4();
+    const deletedAtMs = payload.capturedAtMs;
+    const sortOrder = nextTrashSortOrder(trashItems, deletedAtMs);
+    const item: TrashItem = createTrashItem({
+      itemId,
+      chapterId: chapter.id,
+      chapterTitleSnapshot: chapter.title,
+      content: payload.deletedText,
+      wordCount: payload.wordCount,
+      beforeAnchor: payload.beforeAnchor,
+      afterAnchor: payload.afterAnchor,
+      charOffset: payload.charOffset,
+      deletedAtMs,
+      sortOrder,
+    });
+    const result = actions.addTrashItem(projectId, item, { immediate: false });
+    if (result.kind === 'blocked-full') {
+      setTrashNotice({
+        itemId: null,
+        message: trashBlockedMessage(result.reason),
+        token: Date.now(),
+      });
+      return null;
+    }
+    setTrashNotice({
+      itemId,
+      message:
+        result.evictedCount > 0 ? trashCornerAddedWithEvict(result.evictedCount) : TRASH_CORNER_ADDED,
+      token: Date.now(),
+    });
+    return itemId;
+  };
+
+  onTrashUndoRef.current = (itemId) => {
+    actions.removeTrashItem(projectId, itemId, { immediate: false });
+    setTrashNotice((prev) => (prev && prev.itemId === itemId ? null : prev));
+  };
+
+  const handleMoveSelectionToTrash = () => {
+    if (isComposingRef.current) {
+      actions.toast(TRASH_MOVE_COMPOSING_TOAST);
+      return;
+    }
+    if (trashReadOnly) {
+      actions.toast(TRASH_MOVE_READONLY_TOAST);
+      return;
+    }
+    const snap = menuSelectionRef.current ?? menuSelection;
+    const el = ref.current;
+    if (!snap || !el || el.value !== snap.valueSnapshot || snap.end <= snap.start) return;
+    const anchor = extractTrashAnchor(snap.valueSnapshot, snap.start, snap.end);
+    if (anchor.wordCount <= 0) return;
+
+    const nowMs = Date.now();
+    const item = createTrashItem({
+      itemId: generateUuidV4(),
+      chapterId: chapter.id,
+      chapterTitleSnapshot: chapter.title,
+      content: anchor.deletedText,
+      wordCount: anchor.wordCount,
+      beforeAnchor: anchor.beforeAnchor,
+      afterAnchor: anchor.afterAnchor,
+      charOffset: anchor.charOffset,
+      deletedAtMs: nowMs,
+      sortOrder: nextTrashSortOrder(trashItems, nowMs),
+    });
+
+    const preview = insertTrashItemWithLimit(trashItems, item);
+    if (preview.kind === 'blocked-full') {
+      setTrashNotice({
+        itemId: null,
+        message: trashBlockedMessage(preview.reason),
+        token: Date.now(),
+      });
+      return;
+    }
+
+    const nextBody =
+      snap.valueSnapshot.slice(0, snap.start) + snap.valueSnapshot.slice(snap.end);
+    if (!replaceText(nextBody, snap.start, { countForToday: false })) {
+      actions.toast(TRASH_MOVE_COMPOSING_TOAST);
+      return;
+    }
+
+    const result = actions.addTrashItem(projectId, item, { immediate: true });
+    if (result.kind === 'added') {
+      setTrashNotice({
+        itemId: item.itemId,
+        message:
+          result.evictedCount > 0 ? trashCornerAddedWithEvict(result.evictedCount) : TRASH_CORNER_ADDED,
+        token: Date.now(),
+      });
+    }
+  };
+
+  const handlePutBackFromTrash = (
+    item: TrashItem,
+    targetNodeId: string,
+    _initialPlan: TrashPutBackPlan,
+    isPicked: boolean,
+  ): boolean => {
+    if (isComposingRef.current) {
+      return false;
+    }
+    if (targetNodeId === chapter.id) {
+      const el = ref.current;
+      const liveBody = el?.value ?? chapter.content ?? '';
+      const plan = isPicked
+        ? appendToChapterEndPlan(liveBody, item.content, 'end')
+        : computePutBackPlan(liveBody, item);
+      if (!replaceText(plan.nextBody, plan.insertEnd, { countForToday: false })) {
+        return false;
+      }
+      actions.removeTrashItem(projectId, item.itemId, { immediate: true });
+      if (el) {
+        el.setSelectionRange(plan.insertStart, plan.insertStart);
+        try {
+          const box = measureCaret(el);
+          if (box) {
+            el.scrollTop = Math.max(0, box.top - el.clientHeight * 0.35);
+          }
+        } catch {
+          // 沒有版面計算的環境略過
+        }
+        el.setSelectionRange(plan.insertEnd, plan.insertEnd);
+      }
+      setTrashOpen(false);
+      actions.toast(
+        isPicked
+          ? trashPutBackPickedToast(chapter.title)
+          : plan.placement === 'original'
+            ? TRASH_PUT_BACK_ORIGINAL_TOAST
+            : TRASH_PUT_BACK_END_TOAST,
+      );
+      return true;
+    }
+
+    const targetNode = project ? isTrashOriginalNodeAlive(project.nodes, targetNodeId) : null;
+    if (!targetNode) return false;
+    const plan = isPicked
+      ? appendToChapterEndPlan(targetNode.content ?? '', item.content, 'end')
+      : computePutBackPlan(targetNode.content ?? '', item);
+    const toastMessage = isPicked
+      ? trashPutBackPickedToast(targetNode.title)
+      : plan.placement === 'original'
+        ? TRASH_PUT_BACK_ORIGINAL_TOAST
+        : TRASH_PUT_BACK_END_TOAST;
+    actions.putBackTrashItem(projectId, item.itemId, targetNodeId, plan.nextBody);
+    setTrashOpen(false);
+    navigate(`/p/${projectId}/write/${targetNodeId}`, {
+      state: {
+        trashJumpOffset: plan.insertStart,
+        trashJumpEnd: plan.insertEnd,
+        trashToast: toastMessage,
+      },
+    });
+    return true;
+  };
+
+  const handleSaveChapterVersion = async (
+    note: string,
+    options?: SaveVersionOptions,
+  ): Promise<SaveVersionActionResult> => {
+    if (isComposingRef.current) return { kind: 'composing' };
+    const liveContent = ref.current?.value ?? chapter.content ?? '';
+    const result = await actionsRef.current.saveChapterVersion(
+      projectId,
+      {
+        chapter_id: chapter.id,
+        chapter_title_snapshot: chapter.title ?? '',
+        content: liveContent,
+        note,
+      },
+      { confirmBookEviction: options?.confirmBookEviction === true },
+    );
+    if (result.kind === 'saved') {
+      return {
+        kind: 'saved',
+        noticeCode: result.noticeCode,
+        persisted: result.persisted,
+        bookEvictedVersions: result.bookEvictedVersions,
+      };
+    }
+    if (result.kind === 'needs-confirm') {
+      return { kind: 'needs-confirm', bookEvictions: result.bookEvictions };
+    }
+    if (result.kind === 'duplicate') {
+      return { kind: 'duplicate', persisted: result.persisted };
+    }
+    if (result.kind === 'blocked-full') {
+      return { kind: 'blocked-full', reasonCode: result.reasonCode };
+    }
+    return { kind: 'read-only' };
+  };
+
+  const handleUndoBookEviction = async (versions: ManuscriptVersion[]) => {
+    const result = await actionsRef.current.restoreEvictedChapterVersions(projectId, versions);
+    return { kind: result.kind, persisted: result.persisted };
+  };
+
+  const handleUpdateChapterVersionNote = async (
+    versionId: string,
+    note: string,
+  ): Promise<UpdateVersionNoteActionResult> => {
+    const result = await actionsRef.current.updateChapterVersionNote(projectId, versionId, note);
+    if (result.kind === 'updated') return { kind: 'updated' };
+    if (result.kind === 'read-only') return { kind: 'read-only' };
+    return { kind: 'not-found' };
+  };
+
+  const handleDiscardChapterVersion = async (
+    version: ManuscriptVersion,
+  ): Promise<DiscardVersionActionResult> => {
+    const result = await actionsRef.current.discardChapterVersion(projectId, version.version_id);
+    if (result.kind === 'discarded') return { kind: 'discarded' };
+    if (result.kind === 'read-only') return { kind: 'read-only' };
+    return { kind: 'not-found' };
+  };
+
+  const handleUndoDiscardChapterVersion = async (
+    version: ManuscriptVersion,
+  ): Promise<UndoDiscardVersionActionResult> => {
+    const result = await actionsRef.current.restoreDiscardedChapterVersion(projectId, version);
+    if (result.kind === 'restored') return { kind: 'restored' };
+    if (result.kind === 'already-exists') return { kind: 'already-exists' };
+    if (result.kind === 'blocked-full') return { kind: 'blocked-full' };
+    return { kind: 'read-only' };
+  };
+
+  const versionRestoreDeps = (): VersionRestoreFlowDeps => ({
+    getNodes: () =>
+      stateRef.current.projects.find((item) => item.id === projectIdRef.current)?.nodes ?? null,
+    readLive: () => ref.current?.value ?? null,
+    isComposing: () => Boolean(isComposingRef.current),
+    isReadOnly: () => isProjectChapterVersionsReadOnly(stateRef.current, projectIdRef.current),
+    getCurrentProjectId: () => projectIdRef.current,
+    getCurrentChapterId: () => chapterIdRef.current,
+    saveAutoBeforeRestore: (input) =>
+      actionsRef.current.saveAutoChapterVersionBeforeRestore(projectIdRef.current, input),
+    replaceText,
+    setRestoreUndo: (snapshot) => actionsRef.current.setVersionRestoreUndo(snapshot),
+    clearRestoreUndo: () => actionsRef.current.clearVersionRestoreUndo(),
+    onAfterApplyOrUndo: () => halfWidth.rescan(),
+  });
+
+  const handleRestoreChapterVersion = async (
+    targetVersion: ManuscriptVersion,
+  ): Promise<VersionRestoreOutcome> => {
+    const outcome = await executeVersionRestore(versionRestoreDeps(), {
+      projectId,
+      currentId: chapter.id,
+      openedProjectId: versionSheetOpenedForRef.current.projectId,
+      openedChapterId: versionSheetOpenedForRef.current.chapterId,
+      targetVersion,
+    });
+    if (outcome.status === 'restored') {
+      setVersionsOpen(false);
+      const toastMessage = resolveVersionRestoreToast(outcome);
+      if (toastMessage) {
+        actionsRef.current.toast(toastMessage);
+      }
+    }
+    return outcome;
+  };
+
+  const handleVersionRestoreUndo = () => {
+    const outcome = executeVersionRestoreUndo(versionRestoreDeps(), {
+      projectId,
+      currentId: chapter.id,
+      snapshot: stateRef.current.versionRestoreUndo,
+    });
+    if (outcome.status === 'restored') {
+      actionsRef.current.toast(VERSION_UNDONE_TOAST);
+    } else if (outcome.status === 'composing') {
+      actionsRef.current.toast(VERSION_UNDO_COMPOSING_TOAST);
+    } else if (outcome.status === 'invalid') {
+      actionsRef.current.toast(VERSION_UNDO_INVALID_TOAST);
+    }
+  };
+
+  // WO-144：頁首燈泡與「⋯」選單項走同一個開啟函式。正在組字時不開，避免打斷輸入法。
+  // 橫拿且鍵盤開著（html.landscape-writing，頁首已藏起）時不提供記靈感：選單不列、開啟函式也不開。
+  // 「⋯」開著時用開啟當下鎖定的橫拿判斷（選單搶走焦點後 keyboard.landscape 會變 false，不能跟著變）。
+  const quickIdeaAvailable = isQuickIdeaAvailable(quickIdeaGuardRef.current, keyboard.landscape);
+  const openQuickIdea = () => {
+    const entry = tryEnterQuickIdea(quickIdeaGuardRef.current, {
+      landscapeTypingNow: keyboard.landscape,
+      composing: isComposingRef.current,
+    });
+    if (entry === 'blocked') return;
+    if (entry === 'composing') {
+      actionsRef.current.toast(QUICK_IDEA_COMPOSING_TOAST);
+      return;
+    }
+    setQuickIdeaNotice(null);
+    // tryEnterQuickIdea 已先進入保護階段，記入欄拿焦點造成的失焦才不會寫游標與閱讀位置
+    setQuickIdeaOpen(true);
+  };
+
+  const handleQuickIdeaSave = (input: { title: string; content: string }): boolean => {
+    const result = actionsRef.current.addQuickIdea(projectId, input);
+    if (result.kind !== 'added') return false;
+    setQuickIdeaOpen(false);
+    setQuickIdeaNotice({ cardId: result.cardId, categoryCode: result.categoryCode, token: Date.now() });
+    return true;
+  };
+
+  const handleQuickIdeaView = () => {
+    const notice = quickIdeaNotice;
+    if (!notice) return;
+    setQuickIdeaNotice(null);
+    flushCardEdit('close');
+    patchCardsPlace(
+      projectId,
+      selectionPatch(readCardsPlace(projectId), notice.categoryCode, notice.cardId),
+    );
+    navigate(`/p/${projectId}/cards`);
+  };
+
+  const extraMenuItems: FormatExtraMenuItem[] = [
+    ...(quickIdeaAvailable
+      ? [
+          {
+            id: 'quick-idea-open',
+            label: QUICK_IDEA_OPEN_LABEL,
+            onSelect: openQuickIdea,
+          },
+        ]
+      : []),
+    {
+      id: 'versions-open',
+      label: VERSION_MENU_OPEN,
+      badge:
+        currentChapterVersions.length > 0
+          ? versionMenuBadge(currentChapterVersions.length)
+          : undefined,
+      onSelect: () => {
+        versionSheetOpenedForRef.current = { projectId, chapterId: chapter.id };
+        setVersionsOpen(true);
+      },
+    },
+    {
+      id: 'trash-open',
+      label: TRASH_MENU_OPEN,
+      badge: trashItems.length > 0 ? trashMenuBadge(trashItems.length) : undefined,
+      onSelect: () => setTrashOpen(true),
+    },
+    {
+      id: 'symbol-bar-toggle',
+      label: symbolBarEnabled ? SYMBOL_BAR_MENU_HIDE : SYMBOL_BAR_MENU_SHOW,
+      onSelect: () => setSymbolBarEnabled(!symbolBarEnabled),
+    },
+    ...(hasMenuSelection
+      ? [
+          {
+            id: 'trash-move-selection',
+            label: TRASH_MENU_MOVE_SELECTION,
+            onSelect: handleMoveSelectionToTrash,
+          },
+        ]
+      : []),
+  ];
+
+  // WO-122：排版小工具（頁首／橫拿「⋯」→ 排版）。專注模式不露出，進入專注時關掉殘留視窗。
+  const formatTools = useFormatTools({
+    projectId,
+    chapterId: chapter.id,
+    textareaRef: ref,
+    isComposingRef,
+    replaceText,
+    focusMode,
+    onAfterApplyOrUndo: () => halfWidth.rescan(),
+    getMenuItemCount: () => {
+      const snap = menuSelectionRef.current;
+      const hasSel = Boolean(
+        snap &&
+          snap.end > snap.start &&
+          countWords(snap.valueSnapshot.slice(snap.start, snap.end)) > 0,
+      );
+      // 固定項目：排版、版本、刪稿暫存、符號列開關（共 4 個）；
+      // 橫拿打字以外再加「記靈感」，有選取時再加「移到刪稿暫存」。與上面 extraMenuItems 的項目數一致。
+      return 4 + (quickIdeaAvailable ? 1 : 0) + (hasSel ? 1 : 0);
+    },
+  });
+  onUserEditRef.current = () => {
+    userTouchedRef.current = true;
+    if (formatTools.hasSnapshot) formatTools.dismissNotice();
+  };
+  // WO-147：defaultValue 不再每次重畫都跟著變。使用者還沒動過這章、但存著的字被別處改了時，補上畫面（等同原本 defaultValue 的效果）。
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || userTouchedRef.current || isComposingRef.current) return;
+    if (el.value !== chapterText && document.activeElement !== el) el.value = chapterText;
+  }, [chapterText, ref]);
+  // WO-144：選單與記入畫面都關了，才結束保護階段（進過記靈感就丟掉暫緩的位置寫入，否則補寫）
+  // 進過記靈感的話，面板關閉後保護再延續一小段（等鍵盤收合、可視區穩定，或使用者主動輸入）
+  const quickIdeaTailCancelRef = useRef<() => void>(() => {});
+  useEffect(() => {
+    const guard = quickIdeaGuardRef.current;
+    quickIdeaTailCancelRef.current();
+    settleQuickIdeaSession(guard, {
+      menuOpen: formatTools.isOpen,
+      quickIdeaOpen,
+    });
+    quickIdeaTailCancelRef.current = startTailWatch(guard);
+  }, [formatTools.isOpen, quickIdeaOpen]);
+  useEffect(() => () => quickIdeaTailCancelRef.current(), []);
+  const beginQuickIdeaMenuSession = () =>
+    quickIdeaGuardRef.current.beginMenu(keyboard.landscape);
+
+  const [landscapeExitState, setLandscapeExitState] = useState(INITIAL_LANDSCAPE_EXIT_STATE);
+  const landscapeExitTimerRef = useRef<number | null>(null);
+
+  const clearLandscapeExitTimer = () => {
+    if (landscapeExitTimerRef.current !== null) {
+      window.clearTimeout(landscapeExitTimerRef.current);
+      landscapeExitTimerRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    if (!focusMode) {
+      clearLandscapeExitTimer();
+      setLandscapeExitState(INITIAL_LANDSCAPE_EXIT_STATE);
+    }
+  }, [focusMode, layoutMode]);
+
+  useEffect(() => {
+    return () => {
+      clearLandscapeExitTimer();
+    };
+  }, []);
+
+  // WO-82：進出專注鈕按下時正文若有焦點，就擋掉按鈕搶焦點；切換完成後再保險叫回
+  // 只認這次按下後一秒內的切換，避免按了又移開、之後別的原因切換時誤把焦點拉回正文
+  const bodyHadFocusRef = useRef(0);
+  const handleFocusSwitchPointerDown = (e: React.PointerEvent) => {
+    bodyHadFocusRef.current = keepBodyFocusOnPointerDown(ref.current, e) ? Date.now() : 0;
+  };
+
+  const handleExitClick = () => {
+    if (layoutMode === 'phone-landscape') {
+      const result = landscapeExitReducer(landscapeExitState, { type: 'click' });
+      setLandscapeExitState(result.nextState);
+      if (result.shouldExit) {
         clearLandscapeExitTimer();
         exitFocusMode();
       } else {
