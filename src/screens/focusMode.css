@@ -121,6 +121,43 @@ html[data-layout="phone-portrait"] .thumb-focus-button {
   }
 }
 
+/* WO-166：直拿底列加上一章、下一章共五格，圖在上字在下，390 寬放得下 */
+html[data-layout="phone-portrait"] .thumb-bar.has-chapter-nav {
+  gap: 4px;
+  padding-left: 4px;
+  padding-right: 4px;
+}
+
+html[data-layout="phone-portrait"] .thumb-bar.has-chapter-nav .thumb-button {
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: 2px;
+  max-width: none;
+  height: auto;
+  padding: 4px 2px;
+  font-size: 12px;
+  line-height: 1.15;
+  white-space: normal;
+  text-align: center;
+}
+
+.thumb-arrow {
+  height: 18px;
+  font-size: 22px;
+  line-height: 16px;
+}
+
+.thumb-button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.thumb-button:disabled:hover,
+.thumb-button:disabled:active {
+  background: var(--panel);
+  border-color: var(--border);
+}
+
 /* 手機直拿時，隱藏跳章按鈕讓位給拇指區 */
 html[data-layout="phone-portrait"] .chapter-jump {
   display: none;

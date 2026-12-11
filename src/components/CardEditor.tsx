@@ -130,6 +130,8 @@ export interface CardEditorProps {
   initialDraft?: CardEditorSavePayload | null;
   /** WO-65：標題、內容、顏色每次改動都立刻交給外層暫存（不是正式存卡片） */
   onDraftChange?: (draft: CardEditorSavePayload) => void;
+  /** WO-166：打開編輯畫面時把游標放在標題（剛新增的卡片用） */
+  autoFocusTitle?: boolean;
   /** WO-128：目錄中的章節清單（僅時間軸頂層卡使用） */
   chapters?: readonly TimelineChapterItem[];
   /** WO-128：初始是否展開「出現在哪一章」單選清單（供靜態渲染與測試使用） */
@@ -158,6 +160,7 @@ export function CardEditor({
   draftRef,
   initialDraft,
   onDraftChange,
+  autoFocusTitle = false,
   chapters = [],
   initialChapterPickerOpen = false,
   onJumpToChapter,
@@ -759,6 +762,7 @@ export function CardEditor({
                     id="card-editor-title-input"
                     type="text"
                     className="card-editor-input"
+                    autoFocus={autoFocusTitle}
                     value={title}
                     onChange={(e) => setTitle(e.target.value)}
                     onCopy={clearBookClip}
@@ -795,6 +799,7 @@ export function CardEditor({
                     id="card-editor-title-input"
                     type="text"
                     className="card-editor-input"
+                    autoFocus={autoFocusTitle}
                     value={title}
                     onChange={(e) => setTitle(e.target.value)}
                     onCopy={clearBookClip}

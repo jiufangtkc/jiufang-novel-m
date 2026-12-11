@@ -37,7 +37,6 @@ html[data-layout="phone-landscape"] .format-more-floating {
   place-items: center;
   position: fixed;
   left: 12px;
-  top: calc(50% + 84px);
   width: 44px;
   height: 44px;
   min-width: 44px;
@@ -52,6 +51,20 @@ html[data-layout="phone-landscape"] .format-more-floating {
   line-height: 1;
   z-index: 80;
   cursor: pointer;
+}
+/* WO-166：沒打字時，左側三顆（目錄、搜尋、「⋯」）共用同一個起點、每顆往下 56px，
+   整組停在底部「今天字數」那一塊上方。打字中沿用各自原本的位置規則。 */
+html[data-layout="phone-landscape"]:not(.landscape-writing) {
+  --left-fab-top: calc(50% - 104px);
+}
+html[data-layout="phone-landscape"]:not(.landscape-writing) .floating-tree-trigger {
+  top: var(--left-fab-top);
+}
+html[data-layout="phone-landscape"]:not(.landscape-writing) .landscape-search-trigger {
+  top: calc(var(--left-fab-top) + 56px);
+}
+html[data-layout="phone-landscape"]:not(.landscape-writing) .format-more-floating {
+  top: calc(var(--left-fab-top) + 112px);
 }
 /* 打字（鍵盤開著、頁首隱藏）：放到左上角，不壓正文游標也不落在鍵盤後面 */
 html.landscape-writing[data-layout="phone-landscape"] .format-more-floating {

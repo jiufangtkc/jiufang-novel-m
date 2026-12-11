@@ -29,6 +29,9 @@ export const ADD_SUBCARD_BUTTON = '新增子卡片';
 // WO-161（九方 2026-12-09 核准）
 export const DUPLICATE_CARD_BUTTON = '複製這張卡片';
 export const DUPLICATE_CARD_TITLE_SUFFIX = '（副本）';
+// WO-166
+export const CARD_MENU_MOVE_CATEGORY = '改分類';
+export const CARD_MOVE_SUBCARDS_NOTE = '這張卡片和它底下的子卡片會一起搬過去。';
 export const DELETE_CARD_BUTTON = '刪除卡片';
 export const CONFIRM_DELETE_BUTTON = '刪除';
 export const KEEP_CARD_BUTTON = '留著';
