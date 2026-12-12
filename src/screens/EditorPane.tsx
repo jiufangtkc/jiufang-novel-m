@@ -325,6 +325,8 @@ export function EditorPane({
   rememberRef.current = actions.rememberPlace;
   const prevId = project ? neighborChapterId(project.nodes, chapter.id, -1) : null;
   const nextId = project ? neighborChapterId(project.nodes, chapter.id, 1) : null;
+  // WO-166：只有一個可寫的章（單篇）時，直放底列不放上一章／下一章
+  const showChapterArrows = Boolean(prevId || nextId);
 
   const [isCardsOpen, setIsCardsOpen] = useState(false);
   const [localCardJump, setLocalCardJump] = useState<CardJumpTarget | null>(null);
@@ -1916,7 +1918,24 @@ export function EditorPane({
           <HalfWidthStrip controller={halfWidth} preferShort={bodyFontScale >= 175} />
         )}
         {search?.thumb ? <SearchThumbNav search={search} /> : null}
-        <div className="thumb-bar" data-testid="thumb-bar" hidden={Boolean(search?.thumb)}>
+        <div
+          className={showChapterArrows ? 'thumb-bar has-chapter-nav' : 'thumb-bar'}
+          data-testid="thumb-bar"
+          hidden={Boolean(search?.thumb)}
+        >
+          {showChapterArrows ? (
+            <button
+              type="button"
+              className="thumb-button thumb-prev-button"
+              aria-label={TREE_PREV_CHAPTER}
+              disabled={!prevId}
+              onClick={() => go(prevId)}
+              data-testid="thumb-prev-button"
+            >
+              <span className="thumb-arrow" aria-hidden="true">‹</span>
+              <span>{TREE_PREV_CHAPTER}</span>
+            </button>
+          ) : null}
           <button
             type="button"
             className="thumb-button thumb-tree-button"
@@ -1955,6 +1974,19 @@ export function EditorPane({
             <FocusIcon size={18} />
             <span>{FOCUS_MODE_THUMB_ENTER_LABEL}</span>
           </button>
+          {showChapterArrows ? (
+            <button
+              type="button"
+              className="thumb-button thumb-next-button"
+              aria-label={TREE_NEXT_CHAPTER}
+              disabled={!nextId}
+              onClick={() => go(nextId)}
+              data-testid="thumb-next-button"
+            >
+              <span className="thumb-arrow" aria-hidden="true">›</span>
+              <span>{TREE_NEXT_CHAPTER}</span>
+            </button>
+          ) : null}
         </div>
       </footer>
       {/* WO-117：恆產生；一般模式 display:none（移出無障礙樹），專注與橫拿打字才顯示，由 CSS 決定 */}

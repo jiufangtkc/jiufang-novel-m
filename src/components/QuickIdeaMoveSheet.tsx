@@ -15,12 +15,14 @@ export interface QuickIdeaMoveSheetProps {
   open: boolean;
   /** 可選的目標分類（呼叫端已排除目前分類與隱藏分類）。 */
   targets: readonly QuickIdeaMoveTarget[];
+  /** WO-166：多一行說明（有子卡片時用）。 */
+  note?: string;
   onPick: (categoryId: string) => void;
   onClose: () => void;
 }
 
 /** WO-144：「改分類」底部選單。選完立即生效，沒有另外的確定鈕。 */
-export function QuickIdeaMoveSheet({ open, targets, onPick, onClose }: QuickIdeaMoveSheetProps) {
+export function QuickIdeaMoveSheet({ open, targets, note, onPick, onClose }: QuickIdeaMoveSheetProps) {
   useEffect(() => {
     if (!open) return;
     const onKey = (event: KeyboardEvent) => {
@@ -51,6 +53,11 @@ export function QuickIdeaMoveSheet({ open, targets, onPick, onClose }: QuickIdea
       >
         <h2 id="quick-idea-move-title">{QUICK_IDEA_MOVE_TITLE}</h2>
         <p className="quick-idea-hint">{QUICK_IDEA_MOVE_HINT}</p>
+        {note ? (
+          <p className="quick-idea-hint" data-testid="quick-idea-move-note">
+            {note}
+          </p>
+        ) : null}
         <div className="menu-list" role="menu">
           {targets.map((target) => (
             <button

@@ -33,6 +33,8 @@ import {
 import {
   ADD_CARD_BUTTON,
   ADD_SUBCARD_BUTTON,
+  CARD_MENU_MOVE_CATEGORY,
+  CARD_MOVE_SUBCARDS_NOTE,
   CONFIRM_DELETE_BUTTON,
   DELETED_CARDS_TITLE,
   DELETE_CARD_BUTTON,
@@ -181,8 +183,10 @@ function CardsScreenBody(props: CardsScreenProps) {
   const [cardDeletedNotice, setCardDeletedNotice] = useState(false);
   const [pickingColor, setPickingColor] = useState(initialPickingColor);
   const [savedNotice, setSavedNotice] = useState<string | undefined>(undefined);
-  // WO-144：靈感清單「改分類」正在改的那張卡
+  // WO-144：「改分類」正在改的那張卡（靈感清單列、WO-166 起卡片 ⋯ 選單）
   const [movingCardId, setMovingCardId] = useState<string | null>(null);
+  // WO-166：剛新增、要把游標放在標題的那張卡
+  const [titleFocusCardId, setTitleFocusCardId] = useState<string | null>(null);
 
   // WO-61 整理分類狀態
   const [isOrganizingCategories, setIsOrganizingCategories] = useState(
@@ -398,6 +402,7 @@ function CardsScreenBody(props: CardsScreenProps) {
   const handleSelectCard = (cardId: string) => {
     // WO-65：這張卡片有還沒按「完成」的暫存，就直接回到編輯中
     setEditorMode(hasDraft(cardId) ? 'edit' : 'preview');
+    setTitleFocusCardId(null);
     setCardDeletedNotice(false);
     setPickingColor(false);
     setSavedNotice(undefined);
@@ -543,17 +548,33 @@ function CardsScreenBody(props: CardsScreenProps) {
     }
   };
 
+  // WO-166：新增後直接編輯、游標在標題；暫存做法與看卡片抽屜相同
+  const openNewCardInEditor = (newCard: FileCard) => {
+    if (!fromProps) {
+      saveCardDraft(projectId, newCard.id, {
+        title: newCard.title,
+        content: newCard.content,
+        color: formatCardColorForSave(newCard.color || DEFAULT_CARD_COLOR),
+        ...(newCard.category === CATEGORY_TIMELINE && !newCard.parent_id
+          ? { storyTime: newCard.storyTime ?? '', chapterId: newCard.chapterId ?? null }
+          : {}),
+      });
+    }
+    setTitleFocusCardId(newCard.id);
+    setEditorMode('edit');
+    setPickingColor(false);
+    setSavedNotice(undefined);
+    setShowCardMenu(false);
+    dispatch({ type: 'SELECT_CARD', cardId: newCard.id });
+  };
+
   const handleAddCard = () => {
     if (!projectId || !currentCategory) return;
     const nextCards = addCard(rawProjectCards, { category: currentCategory.id });
     const newCard = nextCards[nextCards.length - 1];
     if (!newCard) return;
     actions.setCards(projectId, nextCards);
-    setEditorMode('preview');
-    setPickingColor(false);
-    setSavedNotice(undefined);
-    setShowCardMenu(false);
-    dispatch({ type: 'SELECT_CARD', cardId: newCard.id });
+    openNewCardInEditor(newCard);
   };
 
   const handleAddSubCard = (parentId: string) => {
@@ -567,11 +588,7 @@ function CardsScreenBody(props: CardsScreenProps) {
     if (collapsedIds.has(parentId)) {
       dispatch({ type: 'TOGGLE_COLLAPSE', cardId: parentId });
     }
-    setEditorMode('preview');
-    setPickingColor(false);
-    setSavedNotice(undefined);
-    setShowCardMenu(false);
-    dispatch({ type: 'SELECT_CARD', cardId: newCard.id });
+    openNewCardInEditor(newCard);
   };
 
   // WO-161（九方 2026-12-09 核准）：只複製這一張，打開新卡片並停在預覽。
@@ -591,12 +608,12 @@ function CardsScreenBody(props: CardsScreenProps) {
     dispatch({ type: 'SELECT_CARD', cardId: newCardId });
   };
 
-  const renderAddCardButton = (testId = 'add-card-btn') => (
+  const renderAddCardButton = () => (
     <button
       type="button"
       className="cards-header-action-btn"
       onClick={handleAddCard}
-      data-testid={testId}
+      data-testid="add-card-btn"
     >
       {ADD_CARD_BUTTON}
     </button>
@@ -661,19 +678,6 @@ function CardsScreenBody(props: CardsScreenProps) {
         {QUICK_IDEA_LIST_HINT}
       </p>
     ) : null;
-    const moveSheet = (
-      <QuickIdeaMoveSheet
-        open={movingCardId !== null}
-        targets={categories
-          .filter((c) => {
-            const moving = movingCardId ? cards.find((card) => card.id === movingCardId) : null;
-            return !moving || c.id !== moving.category;
-          })
-          .map((c) => ({ id: c.id, name: c.name }))}
-        onPick={handleMoveCardToCategory}
-        onClose={() => setMovingCardId(null)}
-      />
-    );
     if (rows.length === 0) {
       return (
         <>
@@ -681,9 +685,7 @@ function CardsScreenBody(props: CardsScreenProps) {
           {deletedNotice}
           <div className="cards-empty-category-pane" data-testid="category-cards-empty">
             <p className="empty-note">{CARDS_EMPTY_IN_CATEGORY_HINT}</p>
-            {renderAddCardButton('add-card-btn-empty')}
           </div>
-          {moveSheet}
         </>
       );
     }
@@ -692,7 +694,6 @@ function CardsScreenBody(props: CardsScreenProps) {
         {quickIdeaHint}
         {deletedNotice}
         {renderCardList(rows, selectedId)}
-        {moveSheet}
       </>
     );
   };
@@ -1006,6 +1007,7 @@ function CardsScreenBody(props: CardsScreenProps) {
         initialPickingColor={pickingColor}
         mode={editorMode}
         initialDraft={draft}
+        autoFocusTitle={titleFocusCardId === card.id}
         chapters={timelineChapters}
         onJumpToChapter={(chapterId, draftPayload) => {
           if (!projectId) return;
@@ -1034,6 +1036,7 @@ function CardsScreenBody(props: CardsScreenProps) {
           }
           setEditorMode(nextMode);
           if (nextMode === 'preview') {
+            setTitleFocusCardId(null);
             setPickingColor(false);
           }
         }}
@@ -1065,8 +1068,26 @@ function CardsScreenBody(props: CardsScreenProps) {
     );
   };
 
-  // 更多動作彈出面板（⋯選單）
+  // WO-144／WO-166：選目標分類
+  const renderMoveSheet = () => {
+    const moving = cards.find((c) => c.id === movingCardId);
+    if (!moving) return null;
+    return (
+      <QuickIdeaMoveSheet
+        open
+        targets={categories
+          .filter((c) => c.id !== moving.category)
+          .map((c) => ({ id: c.id, name: c.name }))}
+        note={cards.some((c) => c.parent_id === moving.id) ? CARD_MOVE_SUBCARDS_NOTE : undefined}
+        onPick={handleMoveCardToCategory}
+        onClose={() => setMovingCardId(null)}
+      />
+    );
+  };
+
+  // 更多動作彈出面板（⋯選單），以及從選單或清單列打開的改分類
   const renderCardActionSheet = () => {
+    if (movingCardId !== null) return renderMoveSheet();
     if (!showCardMenu || !currentCard) return null;
     return (
       <div
@@ -1098,6 +1119,17 @@ function CardsScreenBody(props: CardsScreenProps) {
             data-testid="card-menu-duplicate-btn"
           >
             <span>{DUPLICATE_CARD_BUTTON}</span>
+          </button>
+          <button
+            type="button"
+            className="card-action-sheet-item"
+            onClick={() => {
+              setShowCardMenu(false);
+              setMovingCardId(currentCard.id);
+            }}
+            data-testid="card-menu-move-btn"
+          >
+            <span>{CARD_MENU_MOVE_CATEGORY}</span>
           </button>
           <button
             type="button"

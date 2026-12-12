@@ -681,7 +681,9 @@ describe('WO-73 新增卡片與新增子卡片接線（CardsScreen）', () => {
     });
     expect(html).toContain(CARDS_EMPTY_IN_CATEGORY_HINT);
     expect(html).toContain(ADD_CARD_BUTTON);
-    expect(html).toContain('data-testid="add-card-btn-empty"');
+    // WO-166：頁首已有「新增卡片」，空分類中央那顆拿掉
+    expect(html).not.toContain('data-testid="add-card-btn-empty"');
+    expect(html.match(/data-testid="add-card-btn"/g)).toHaveLength(1);
     expect(html).toContain('cards-header-action-btn');
   });
 

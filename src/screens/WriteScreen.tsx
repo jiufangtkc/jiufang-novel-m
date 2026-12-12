@@ -1203,15 +1203,18 @@ export function WriteScreen() {
               )}
             </p>
           ) : null}
-          <button type="button" className="menu-item" onClick={() => {
-            setMenu(null);
-            setRenameIntent('stay');
-            if (desktop) setInlineId(menuNode.id);
-            else setRenameId(menuNode.id);
-          }}>
-            {TREE_RENAME}
-            {showKeyboardHints ? <small>F2</small> : null}
-          </button>
+          {/* WO-166：整理目錄的「更多」不重複底部列已有的改名、上移、下移 */}
+          {menu.kind !== 'more' ? (
+            <button type="button" className="menu-item" onClick={() => {
+              setMenu(null);
+              setRenameIntent('stay');
+              if (desktop) setInlineId(menuNode.id);
+              else setRenameId(menuNode.id);
+            }}>
+              {TREE_RENAME}
+              {showKeyboardHints ? <small>F2</small> : null}
+            </button>
+          ) : null}
           {menu.kind !== 'short' ? (
             <button type="button" className="menu-item" onClick={() => addChapter(menuNode.id)}>
               {TREE_ADD_CHAPTER_BELOW}
@@ -1227,7 +1230,7 @@ export function WriteScreen() {
               {TREE_ADD_SCENE}
             </button>
           ) : null}
-          {menu.kind !== 'short' ? (
+          {menu.kind === 'full' ? (
             <>
               <button type="button" className="menu-item" disabled={!canMoveBy(book.nodes, menuNode.id, -1)} onClick={() => { shift(menuNode.id, -1); setMenu(null); }}>
                 {TREE_MOVE_UP}
@@ -1237,12 +1240,12 @@ export function WriteScreen() {
                 {TREE_MOVE_DOWN}
                 {showKeyboardHints ? <small>{desktopMoveDownShortcut()}</small> : null}
               </button>
-              {menuNode.type === 'file' ? (
-                <button type="button" className="menu-item" onClick={() => setMenu({ id: menuNode.id, kind: 'volume' })}>
-                  {TREE_MOVE_VOLUME}
-                </button>
-              ) : null}
             </>
+          ) : null}
+          {menuNode.type === 'file' && (menu.kind !== 'short' || volumes.length > 0) ? (
+            <button type="button" className="menu-item" onClick={() => setMenu({ id: menuNode.id, kind: 'volume' })}>
+              {TREE_MOVE_VOLUME}
+            </button>
           ) : null}
           {menuNode.type !== 'folder' ? (
             <button

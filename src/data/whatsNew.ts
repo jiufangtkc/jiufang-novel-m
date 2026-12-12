@@ -12,6 +12,16 @@ export interface ReleaseNote {
 }
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  // WO-166（暫定，待九方審）
+  {
+    version: '0.22.0',
+    items: [
+      '手機直拿寫作時，下面多了「上一章」「下一章」。',
+      '資料集每個分類的卡片都能改分類。',
+      '手機目錄裡，章的選單可以直接移到別卷。',
+      '新增卡片後可以直接打字。',
+    ],
+  },
   // WO-162（定稿）
   { version: '0.21.0', items: ['整理目錄時可以一次勾好幾章或幾幕，一起移動或刪除'] },
   // WO-164（暫定，待九方審）
