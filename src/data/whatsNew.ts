@@ -12,6 +12,11 @@ export interface ReleaseNote {
 }
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  // D-02＋D-03（暫定，待九方審）
+  {
+    version: '0.22.1',
+    items: ['新增卡片時游標一律先停在標題；橫放時左邊三顆按鈕的間距一樣了。'],
+  },
   // WO-166（暫定，待九方審）
   {
     version: '0.22.0',

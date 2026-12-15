@@ -52,13 +52,15 @@ html[data-layout="phone-landscape"] .format-more-floating {
   z-index: 80;
   cursor: pointer;
 }
-/* WO-166：沒打字時，左側三顆（目錄、搜尋、「⋯」）共用同一個起點、每顆往下 56px，
-   整組停在底部「今天字數」那一塊上方。打字中沿用各自原本的位置規則。 */
+/* WO-166／D-03：沒打字時，左側三顆（目錄、搜尋、「⋯」）共用同一個起點、每顆往下 56px，
+   整組停在底部「今天字數」那一塊上方；清掉 global.css 給目錄鈕的 translateY(-50%)，三顆中心距一致。
+   打字中沿用各自原本的位置規則。 */
 html[data-layout="phone-landscape"]:not(.landscape-writing) {
-  --left-fab-top: calc(50% - 104px);
+  --left-fab-top: calc(50% - 120px);
 }
 html[data-layout="phone-landscape"]:not(.landscape-writing) .floating-tree-trigger {
   top: var(--left-fab-top);
+  transform: none;
 }
 html[data-layout="phone-landscape"]:not(.landscape-writing) .landscape-search-trigger {
   top: calc(var(--left-fab-top) + 56px);

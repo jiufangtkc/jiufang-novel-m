@@ -115,6 +115,8 @@ function TimelineScreenBody(props: TimelineScreenProps) {
   const [pickingColor, setPickingColor] = useState(false);
   const [savedNotice, setSavedNotice] = useState<string | undefined>(undefined);
   const [selectedMoveId, setSelectedMoveId] = useState<string | null>(initialSelectedMoveId);
+  // D-02：剛新增、要把游標放在標題的事件／子卡片
+  const [titleFocusCardId, setTitleFocusCardId] = useState<string | null>(null);
 
   const [showCardMenu, setShowCardMenu] = useState(initialShowCardMenu);
   const [confirmDeleteCardId, setConfirmDeleteCardId] = useState<string | null>(
@@ -271,6 +273,7 @@ function TimelineScreenBody(props: TimelineScreenProps) {
   };
 
   const handleOpenCard = (cardId: string) => {
+    setTitleFocusCardId(null);
     setSelectedCardId(cardId);
     setEditorMode(hasDraft(cardId) ? 'edit' : 'preview');
     setPickingColor(false);
@@ -281,6 +284,7 @@ function TimelineScreenBody(props: TimelineScreenProps) {
   openCardRef.current = handleOpenCard;
 
   const handleCloseCard = () => {
+    setTitleFocusCardId(null);
     setSelectedCardId(null);
     setEditorMode('preview');
     setPickingColor(false);
@@ -303,6 +307,7 @@ function TimelineScreenBody(props: TimelineScreenProps) {
       });
     }
     setSelectedMoveId(null);
+    setTitleFocusCardId(created.id);
     setSelectedCardId(created.id);
     setEditorMode('edit');
     setPickingColor(false);
@@ -318,6 +323,7 @@ function TimelineScreenBody(props: TimelineScreenProps) {
     const newCard = nextCards[nextCards.length - 1];
     if (!newCard) return;
     actions.setCards(projectId, nextCards);
+    setTitleFocusCardId(newCard.id);
     setSelectedCardId(newCard.id);
     setEditorMode('edit');
     setPickingColor(false);
@@ -331,6 +337,7 @@ function TimelineScreenBody(props: TimelineScreenProps) {
     const { cards: nextCards, newCardId } = duplicateCard(rawProjectCards, cardId);
     if (!newCardId) return;
     actions.setCards(projectId, nextCards);
+    setTitleFocusCardId(null);
     setSelectedCardId(newCardId);
     setEditorMode('preview');
     setPickingColor(false);
@@ -403,6 +410,7 @@ function TimelineScreenBody(props: TimelineScreenProps) {
 
     setConfirmDeleteCardId(null);
     setShowCardMenu(false);
+    setTitleFocusCardId(null);
     setSelectedCardId(null);
     setEditorMode('preview');
     if (selectedMoveId && idsToRemove.includes(selectedMoveId)) {
@@ -441,6 +449,7 @@ function TimelineScreenBody(props: TimelineScreenProps) {
         for (const id of restoredIds) next.delete(id);
         return next;
       });
+      setTitleFocusCardId(null);
       setSelectedCardId(record.rootCardId);
       setEditorMode('preview');
       if (persisted) {
@@ -468,6 +477,7 @@ function TimelineScreenBody(props: TimelineScreenProps) {
         initialPickingColor={pickingColor}
         mode={editorMode}
         initialDraft={draft}
+        autoFocusTitle={titleFocusCardId === card.id}
         chapters={model.chapters}
         onJumpToChapter={(chapterId, draftPayload) => {
           if (!projectId) return;
@@ -495,6 +505,7 @@ function TimelineScreenBody(props: TimelineScreenProps) {
           }
           setEditorMode(nextMode);
           if (nextMode === 'preview') {
+            setTitleFocusCardId(null);
             setPickingColor(false);
           }
         }}
@@ -512,11 +523,13 @@ function TimelineScreenBody(props: TimelineScreenProps) {
           }
         }}
         onDone={() => {
+          setTitleFocusCardId(null);
           setEditorMode('preview');
           setPickingColor(false);
         }}
         onCancel={() => {
           if (!fromProps) clearCardDraft(projectId, card.id);
+          setTitleFocusCardId(null);
           setEditorMode('preview');
           setPickingColor(false);
         }}
