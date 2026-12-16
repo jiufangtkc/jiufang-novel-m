@@ -12,7 +12,12 @@ export interface ReleaseNote {
 }
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
-  // WO-167（第一段；第二段完成時再確認）
+  // WO-167 第二段（九方 2026-12-16 15:20 定稿）
+  {
+    version: '0.23.1',
+    items: ['資料集最下方的「最近刪除的卡片」也接到「找回」，按「‹ 找回」可以回總頁。'],
+  },
+  // WO-167（第一段）
   {
     version: '0.23.0',
     items: [
