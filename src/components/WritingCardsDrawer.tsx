@@ -164,6 +164,7 @@ export const WritingCardsDrawer: React.FC<WritingCardsDrawerProps> = ({
     flushCardEdit('leave');
     setSavedNotice(undefined);
     setCardDeletedNotice(false);
+    setTitleFocusCardId(null);
     dispatch({ type: 'SELECT_CATEGORY', categoryId: jumpTarget.categoryId });
     dispatch({ type: 'SELECT_CARD', cardId: jumpTarget.cardId });
   }, [jumpTarget]);
@@ -175,6 +176,8 @@ export const WritingCardsDrawer: React.FC<WritingCardsDrawerProps> = ({
     !fromProps,
   );
   const [cardDeletedNotice, setCardDeletedNotice] = useState(false);
+  // D-02：剛新增、要把游標放在標題的那張卡
+  const [titleFocusCardId, setTitleFocusCardId] = useState<string | null>(null);
 
   const handleSelectCategory = (categoryId: string) => {
     setCardDeletedNotice(false);
@@ -182,15 +185,18 @@ export const WritingCardsDrawer: React.FC<WritingCardsDrawerProps> = ({
   };
 
   const handleSelectCard = (cardId: string) => {
+    setTitleFocusCardId(null);
     setCardDeletedNotice(false);
     dispatch({ type: 'SELECT_CARD', cardId });
   };
 
   const handleBackToCards = () => {
+    setTitleFocusCardId(null);
     dispatch({ type: 'BACK_TO_CARDS' });
   };
 
   const handleBackToCategories = () => {
+    setTitleFocusCardId(null);
     setCardDeletedNotice(false);
     dispatch({ type: 'BACK_TO_CATEGORIES' });
   };
@@ -204,6 +210,7 @@ export const WritingCardsDrawer: React.FC<WritingCardsDrawerProps> = ({
     actions.setCards(projectId, nextCards);
     setSavedNotice(undefined);
     setCardDeletedNotice(false);
+    setTitleFocusCardId(newCard.id);
     dispatch({ type: 'SELECT_CARD', cardId: newCard.id });
     if (!fromProps) {
       // 與按「編輯」相同：一進編輯就記下暫存，沒改字就切走，回來也仍是編輯畫面
@@ -284,6 +291,7 @@ export const WritingCardsDrawer: React.FC<WritingCardsDrawerProps> = ({
       const card = currentCardRef.current;
       const draft = draftRef.current?.();
       if (card && draft && !fromProps) saveCardDraft(projectIdRef.current, card.id, draft);
+      setTitleFocusCardId(null);
       endCardEdit(kind);
     });
     return () => {
@@ -307,14 +315,15 @@ export const WritingCardsDrawer: React.FC<WritingCardsDrawerProps> = ({
     return () => vv.removeEventListener('resize', sync);
   }, [editing, layoutMode]);
 
-  // 進入編輯後，把鍵盤交給卡片內容
+  // 進入編輯後，剛新增的卡片把游標放標題；開啟既有卡片編輯維持把鍵盤交給內容
   useEffect(() => {
     if (!editing) return;
-    const area = document.querySelector<HTMLTextAreaElement>(
-      '[data-testid="writing-cards-drawer"] [data-testid="card-editor-content-textarea"]',
-    );
-    area?.focus();
-  }, [editing]);
+    const shouldFocusTitle = Boolean(currentCard && titleFocusCardId === currentCard.id);
+    const selector = shouldFocusTitle
+      ? '[data-testid="writing-cards-drawer"] [data-testid="card-editor-title-input"]'
+      : '[data-testid="writing-cards-drawer"] [data-testid="card-editor-content-textarea"]';
+    document.querySelector<HTMLElement>(selector)?.focus();
+  }, [editing, currentCard?.id, titleFocusCardId]);
 
   const requestClose = () => {
     flushCardEdit('close');
@@ -459,6 +468,7 @@ export const WritingCardsDrawer: React.FC<WritingCardsDrawerProps> = ({
               card={currentCard}
               mode={editing ? 'edit' : 'preview'}
               initialDraft={pendingDraft}
+              autoFocusTitle={titleFocusCardId === currentCard.id}
               chapters={timelineChapters}
               onJumpToChapter={handleJumpToChapter}
               onDraftChange={
@@ -483,6 +493,7 @@ export const WritingCardsDrawer: React.FC<WritingCardsDrawerProps> = ({
                   }
                   startCardEdit();
                 } else {
+                  setTitleFocusCardId(null);
                   endCardEdit('cancel');
                 }
               }}
@@ -497,12 +508,14 @@ export const WritingCardsDrawer: React.FC<WritingCardsDrawerProps> = ({
               draftRef={draftRef}
               onSave={(patch) => commitCard(currentCard.id, patch)}
               onDone={(destination) => {
+                setTitleFocusCardId(null);
                 endCardEdit('done');
                 if (destination === 'text') onClose();
               }}
               onCancel={() => {
                 // 「取消」是明確放棄這次修改，連同暫存一起清掉
                 if (!fromProps) clearCardDraft(projectId, currentCard.id);
+                setTitleFocusCardId(null);
                 endCardEdit('cancel');
               }}
             />
