@@ -83,4 +83,8 @@ npx playwright install chromium
 
 ## 授權
 
-授權：MIT，詳見 LICENSE。
+Copyright (c) 2026 九方思想貓
+
+本程式以 GNU Affero General Public License 第 3 版或任何更新版本授權（SPDX：AGPL-3.0-or-later），全文見 [LICENSE](LICENSE)，著作權聲明見 [NOTICE](NOTICE)。
+
+此變更之前已發布的版本，是以 MIT 授權釋出。
