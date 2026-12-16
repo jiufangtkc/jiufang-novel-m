@@ -14,7 +14,9 @@ export interface DeletedCardsListProps {
   deletedCards: readonly DeletedCardRecord[];
   categories: readonly { id: string; name: string }[];
   onRestore: (record: DeletedCardRecord) => void;
-  onBack: () => void;
+  onBack?: () => void;
+  /** WO-167：放進「找回」外殼時，標題與返回由外殼提供。 */
+  embedded?: boolean;
   device?: string | boolean;
   layoutMode?: LayoutMode;
 }
@@ -24,6 +26,7 @@ export function DeletedCardsList({
   categories,
   onRestore,
   onBack,
+  embedded = false,
   device = '這支手機',
   layoutMode = 'phone-portrait',
 }: DeletedCardsListProps) {
@@ -48,18 +51,20 @@ export function DeletedCardsList({
       data-testid="deleted-cards-pane"
       data-layout={layoutMode}
     >
-      <header className="deleted-cards-header">
-        <button
-          type="button"
-          className="icon-button"
-          aria-label={BACK_TO_CATEGORIES_ARIA}
-          onClick={onBack}
-          data-testid="deleted-cards-back-btn"
-        >
-          <BackIcon />
-        </button>
-        <h2 className="deleted-cards-title">{DELETED_CARDS_TITLE}</h2>
-      </header>
+      {embedded ? null : (
+        <header className="deleted-cards-header">
+          <button
+            type="button"
+            className="icon-button"
+            aria-label={BACK_TO_CATEGORIES_ARIA}
+            onClick={onBack}
+            data-testid="deleted-cards-back-btn"
+          >
+            <BackIcon />
+          </button>
+          <h2 className="deleted-cards-title">{DELETED_CARDS_TITLE}</h2>
+        </header>
+      )}
 
       <div className="deleted-cards-body">
         <p className="deleted-cards-hint" data-testid="deleted-cards-hint">
