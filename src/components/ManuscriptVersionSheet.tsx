@@ -1,4 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { undoMeterStyle } from './undoMeterStyle';
+import { RecoverBackButton } from './RecoverSheet';
 import {
   VERSION_AUTO_SAVE_FAIL_TOAST,
   VERSION_BACK_LABEL,
@@ -33,6 +36,7 @@ import {
   VERSION_NEWER_REVISION_HINT,
   VERSION_NOTE_HINT,
   VERSION_NOTE_PLACEHOLDER,
+  VERSION_SAVE_NOTE_PLACEHOLDER,
   VERSION_OVER_LIMIT_HINT,
   VERSION_PREVIEW_BUTTON,
   VERSION_PREVIEW_CONTENT_ARIA,
@@ -131,6 +135,14 @@ export interface ManuscriptVersionSheetProps {
   isComposing: () => boolean;
   getCurrentContent?: () => string;
   onClose: () => void;
+  /** WO-167：回「找回」總頁。 */
+  onBackToRecover?: () => void;
+  /** 「找回」還開著（只是回到總頁）：10 秒內的「復原」留著，剩餘時間照舊。 */
+  keepUndo?: boolean;
+  /** 找回總頁上放「復原」的位置；清單沒開、但找回還開著時，復原條改畫在這裡。 */
+  undoHost?: HTMLElement | null;
+  /** WO-167「留一版」：打開時游標停在備註欄。 */
+  focusNote?: boolean;
   onSaveVersion: (
     note: string,
     options?: SaveVersionOptions,
@@ -247,6 +259,10 @@ export function ManuscriptVersionSheet({
   isComposing,
   getCurrentContent,
   onClose,
+  onBackToRecover,
+  keepUndo = false,
+  undoHost = null,
+  focusNote = false,
   onSaveVersion,
   onUndoBookEviction,
   onUpdateNote,
@@ -276,11 +292,14 @@ export function ManuscriptVersionSheet({
     token: number;
   } | null>(null);
   const [nearDismissedTick, setNearDismissedTick] = useState(0);
+  /** 看過預覽或比較再回清單時，不要又把鍵盤叫出來。 */
+  const leftListRef = useRef(false);
 
   useEffect(() => {
     if (!open) {
+      leftListRef.current = false;
       setPendingBookConfirm(null);
-      setBookUndo(null);
+      if (!keepUndo) setBookUndo(null);
       setView('list');
       setSelectedId(null);
       setCompareTargetText('');
@@ -289,11 +308,11 @@ export function ManuscriptVersionSheet({
       setEditNoteDraft('');
       setConfirmDiscardId(null);
       setConfirmRestoreId(null);
-      setUndoState(null);
+      if (!keepUndo) setUndoState(null);
       setSheetStatus(null);
       setBusy(false);
     }
-  }, [open, projectId, chapterId]);
+  }, [open, keepUndo, projectId, chapterId]);
 
   useEffect(() => {
     if (!undoState) return;
@@ -363,8 +382,6 @@ export function ManuscriptVersionSheet({
     [open, bookSource],
   );
 
-  if (!open) return null;
-
   const confirmDiscardVersion = confirmDiscardId
     ? sortedVersions.find((item) => item.version_id === confirmDiscardId) ?? null
     : null;
@@ -374,6 +391,7 @@ export function ManuscriptVersionSheet({
   const summary = summarizeChapterVersions(sortedVersions, chapterId);
 
   const openPreview = (version: ManuscriptVersion) => {
+    leftListRef.current = true;
     setSelectedId(version.version_id);
     setEditNoteDraft(version.note);
     setView('preview');
@@ -385,6 +403,7 @@ export function ManuscriptVersionSheet({
       showSheetStatus(attempt.message);
       return;
     }
+    leftListRef.current = true;
     setSelectedId(version.version_id);
     setCompareTargetText(getCurrentContent ? getCurrentContent() : '');
     setExpandedBlockIds(new Set());
@@ -571,6 +590,43 @@ export function ManuscriptVersionSheet({
     }
   };
 
+  const undoBars = (
+    <>
+      {undoState ? (
+        <div className="undo-bar version-undo-bar" data-testid="version-undo-bar" key={undoState.token}>
+          <span>{VERSION_DISCARDED_BAR}</span>
+          <button
+            type="button"
+            data-testid="version-discard-undo-btn"
+            disabled={busy}
+            onClick={() => void handleUndoDiscard()}
+          >
+            {VERSION_UNDO_BUTTON}
+          </button>
+          <span className="undo-meter" style={undoMeterStyle(undoState.token)} />
+        </div>
+      ) : null}
+
+      {bookUndo ? (
+        <div className="undo-bar version-undo-bar" data-testid="version-book-undo-bar" key={bookUndo.token}>
+          <span>{VERSION_BOOK_EVICTED_UNDO_BAR}</span>
+          <button
+            type="button"
+            data-testid="version-book-undo-btn"
+            disabled={busy}
+            onClick={() => void handleUndoBookEviction()}
+          >
+            {VERSION_UNDO_BUTTON}
+          </button>
+          <span className="undo-meter" style={undoMeterStyle(bookUndo.token)} />
+        </div>
+      ) : null}
+    </>
+  );
+
+  // 清單沒開、但「找回」還開著（停在總頁）：復原條改畫到總頁上，倒數照原本的算。
+  if (!open) return keepUndo && undoHost && (undoState || bookUndo) ? createPortal(undoBars, undoHost) : null;
+
   const headerTitle =
     activeView === 'compare'
       ? VERSION_COMPARE_TITLE
@@ -620,6 +676,7 @@ export function ManuscriptVersionSheet({
             {VERSION_CLOSE_LABEL}
           </button>
         </header>
+        {onBackToRecover && activeView === 'list' ? <RecoverBackButton onBack={onBackToRecover} /> : null}
 
         {sheetStatus ? (
           <div
@@ -652,9 +709,10 @@ export function ManuscriptVersionSheet({
                     type="text"
                     className="version-note-input"
                     value={saveNoteDraft}
-                    placeholder={VERSION_NOTE_PLACEHOLDER}
+                    placeholder={VERSION_SAVE_NOTE_PLACEHOLDER}
                     aria-label={VERSION_EDIT_NOTE_LABEL}
                     data-testid="version-note-input"
+                    autoFocus={focusNote && !leftListRef.current}
                     onChange={(event) => setSaveNoteDraft(event.target.value)}
                   />
                   <button
@@ -670,43 +728,7 @@ export function ManuscriptVersionSheet({
                 <p className="hint version-note-hint">{VERSION_NOTE_HINT}</p>
               </div>
 
-              {undoState ? (
-                <div
-                  className="undo-bar version-undo-bar"
-                  data-testid="version-undo-bar"
-                  key={undoState.token}
-                >
-                  <span>{VERSION_DISCARDED_BAR}</span>
-                  <button
-                    type="button"
-                    data-testid="version-discard-undo-btn"
-                    disabled={busy}
-                    onClick={() => void handleUndoDiscard()}
-                  >
-                    {VERSION_UNDO_BUTTON}
-                  </button>
-                  <span className="undo-meter" />
-                </div>
-              ) : null}
-
-              {bookUndo ? (
-                <div
-                  className="undo-bar version-undo-bar"
-                  data-testid="version-book-undo-bar"
-                  key={bookUndo.token}
-                >
-                  <span>{VERSION_BOOK_EVICTED_UNDO_BAR}</span>
-                  <button
-                    type="button"
-                    data-testid="version-book-undo-btn"
-                    disabled={busy}
-                    onClick={() => void handleUndoBookEviction()}
-                  >
-                    {VERSION_UNDO_BUTTON}
-                  </button>
-                  <span className="undo-meter" />
-                </div>
-              ) : null}
+              {undoBars}
 
               {bookUsage ? (
                 <div className="version-usage-box version-book-usage-box">

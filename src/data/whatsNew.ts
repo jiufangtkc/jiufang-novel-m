@@ -12,6 +12,14 @@ export interface ReleaseNote {
 }
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  // WO-167（第一段；第二段完成時再確認）
+  {
+    version: '0.23.0',
+    items: [
+      '救回東西集中到『找回』，分成『刪掉的東西』和『舊版本』兩頁。',
+      '寫作頁的 ⋯ 多了『留一版』，可以隨時把現在的稿子留一份。',
+    ],
+  },
   // WO-166（暫定，待九方審）
   {
     version: '0.22.0',

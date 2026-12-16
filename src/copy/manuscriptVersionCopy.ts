@@ -13,6 +13,8 @@ export const VERSION_EMPTY_HINT =
 export const VERSION_SAVE_BUTTON = '儲存新版本';
 export const VERSION_NOTE_HINT = '請寫一句備註（可留白）。';
 export const VERSION_NOTE_PLACEHOLDER = '例如「改稿前」';
+/** WO-167：存新版本那一欄（「留一版」打開時游標停在這裡）的淡色提示。修改舊版備註那一欄仍用上面的舊句（九方 2026-12-11 13:13 定）。 */
+export const VERSION_SAVE_NOTE_PLACEHOLDER = '例如：交給編輯前、改結局前';
 export const VERSION_SAVED_TOAST = '版本已儲存';
 export const VERSION_DUPLICATE_HINT = '內容與最新版本相同。';
 export const VERSION_PREVIEW_BUTTON = '預覽';
