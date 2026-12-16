@@ -23,6 +23,11 @@ import { useHalfWidthReminder } from '../state/halfWidthReminder';
 import { useProject, useSample } from '../state/sampleStore';
 import { AppearanceSettings } from './AppearanceSettings';
 import { BookTitleSettingRow, useBookRename } from './bookTitleUi';
+import {
+  INSTALL_APP_DISMISSED_HINT,
+  INSTALL_APP_LABEL,
+} from '../copy/installAppCopy';
+import { useInstallApp } from './InstallAppHost';
 import { useWhatsNew } from './WhatsNewHost';
 import './halfWidth.css';
 import '../components/whatsNewDialog.css';
@@ -74,6 +79,7 @@ export function SettingsScreen() {
   const [error, setError] = useState('');
   const [halfWidthOn, setHalfWidthOn] = useHalfWidthReminder();
   const { openWhatsNew } = useWhatsNew();
+  const installApp = useInstallApp();
   const channel = currentChannel();
   if (!project) return <ManuscriptNotFound />;
 
@@ -208,6 +214,22 @@ export function SettingsScreen() {
               <small>{ABOUT_WELCOME_HINT}</small>
             </span>
           </Link>
+          {/* WO-169：「安裝成 App」；平常只放名稱，只有安裝視窗按取消後才顯示小字。 */}
+          {installApp.visible ? (
+            <button
+              type="button"
+              className="setting-row about-install-row"
+              data-testid="about-install-button"
+              onClick={(event) => void installApp.trigger(event.currentTarget)}
+            >
+              <span>
+                <strong>{INSTALL_APP_LABEL}</strong>
+                {installApp.dismissed ? (
+                  <small data-testid="about-install-hint">{INSTALL_APP_DISMISSED_HINT}</small>
+                ) : null}
+              </span>
+            </button>
+          ) : null}
           {/* WO-127：純外部連結，不嵌 PayPal 腳本、不載外部圖、不追蹤，離線照常顯示。 */}
           <a
             className="setting-row about-sponsor-row"

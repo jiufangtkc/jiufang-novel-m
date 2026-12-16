@@ -5,6 +5,7 @@ import { App } from './App';
 import { DAILY_WRITE_PLACE_RETRY, DAILY_WRITE_PLACING, DAILY_WRITE_WAITING } from './copy/dailyWriteCopy';
 import { browserHandOffEnv, handOffToReceivePage } from './receive/handOff';
 import { browserColdStartSwapEnv, swapWaitingOnColdStart } from './pwa/coldStartSwap';
+import { initInstallAppEvents } from './pwa/installApp';
 import { browserSwapAndReloadEnv, swapAndReload } from './pwa/swapAndReload';
 import { appUpdateFlow, setUpdateSwap } from './pwa/updateFlow';
 import { initDeviceTheme } from './layout/deviceTheme';
@@ -21,6 +22,8 @@ import './styles/global.css';
 
 // WO-101：先讀這個裝置的主題並掛到 <html data-theme>，再畫畫面。
 initDeviceTheme();
+// WO-169：在畫面渲染前先聽安裝事件，避免冷啟動期間漏接 beforeinstallprompt。
+initInstallAppEvents();
 
 // WO-159：新版只在背景待命，不自己接手；有新版時通知更新提示流程，由使用者按「現在更新」才換版。
 const updateSW = registerSW({

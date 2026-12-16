@@ -12,6 +12,11 @@ export interface ReleaseNote {
 }
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  // WO-169（九方 2026-12-16 16:15 定稿）
+  {
+    version: '0.24.0',
+    items: ['設定和首頁多了「安裝成 App」，可以把編輯器裝到桌面或主畫面，之後從圖示直接打開。'],
+  },
   // D-02＋D-03（暫定，待九方審）
   {
     version: '0.23.2',

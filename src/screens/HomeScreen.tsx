@@ -28,6 +28,12 @@ import { browserDeviceStore, createDeviceOnlyProbe } from '../state/deviceOnlyCo
 import { removeOtherCopies } from '../state/keepOnlyThis';
 import { recentListEntries } from '../state/recentProjects';
 import { useSample } from '../state/sampleStore';
+import {
+  HOME_SECONDARY_SEPARATOR,
+  INSTALL_APP_DISMISSED_HINT,
+  INSTALL_APP_LABEL,
+} from '../copy/installAppCopy';
+import { useInstallApp } from './InstallAppHost';
 import { KeepOnlyThisDialog } from './KeepOnlyThisDialog';
 import { RemoveFromDeviceDialog } from './RemoveFromDeviceDialog';
 import { useFirstRunWelcome } from './useFirstRunWelcome';
@@ -49,6 +55,7 @@ export function HomeScreen() {
   const openFile = useOpenManuscriptFile();
   // WO-120：「匯入文字檔」（原在檔案頁）。WO-126：選檔後開視窗，先預覽再確定，成功直接開成新稿子。
   const importText = useImportTextFile();
+  const installApp = useInstallApp();
   // WO-111：歡迎導覽三關內容（第一次使用，沒有開著的稿子）。
   const steps = useWelcomeSteps({ entry: 'first', project: null });
   const [title, setTitle] = useState(NEW_BOOK_DEFAULT_TITLE);
@@ -223,17 +230,40 @@ export function HomeScreen() {
           {openButtonLabel(openFile.busy, '開啟稿子')}
         </button>
         {/* WO-156：匯入文字檔收成次要的小字連結，放在兩顆主按鈕下方；流程仍是 useImportTextFile（預覽→匯入）。 */}
-        <button
-          type="button"
-          className="home-import-link"
-          data-testid="import-text-file"
-          ref={importText.buttonRef}
-          aria-busy={importText.busy ? 'true' : undefined}
-          aria-describedby={importText.error ? 'import-text-error' : undefined}
-          onClick={importText.pick}
-        >
-          {IMPORT_TEXT_FILE_LINK}
-        </button>
+        {/* WO-169：同一列右側並排「安裝成 App」，以「｜」隔開；取消原生安裝後下方補一行置中小字。 */}
+        <div className="home-secondary-links">
+          <button
+            type="button"
+            className="home-import-link"
+            data-testid="import-text-file"
+            ref={importText.buttonRef}
+            aria-busy={importText.busy ? 'true' : undefined}
+            aria-describedby={importText.error ? 'import-text-error' : undefined}
+            onClick={importText.pick}
+          >
+            {IMPORT_TEXT_FILE_LINK}
+          </button>
+          {installApp.visible ? (
+            <>
+              <span className="home-secondary-sep" aria-hidden="true">
+                {HOME_SECONDARY_SEPARATOR}
+              </span>
+              <button
+                type="button"
+                className="home-install-link"
+                data-testid="home-install-app"
+                onClick={(event) => void installApp.trigger(event.currentTarget)}
+              >
+                {INSTALL_APP_LABEL}
+              </button>
+            </>
+          ) : null}
+        </div>
+        {installApp.visible && installApp.dismissed ? (
+          <p className="home-install-hint" data-testid="home-install-hint">
+            {INSTALL_APP_DISMISSED_HINT}
+          </p>
+        ) : null}
         {importText.busy ? (
           <p className="home-import-status" role="status" data-testid="import-text-working">
             {IMPORT_TEXT_WORKING}
