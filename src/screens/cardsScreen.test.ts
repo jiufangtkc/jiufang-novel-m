@@ -29,6 +29,7 @@ import {
   deleteCardQuestion,
   deleteSubcardsImpact,
   deletedCardsListHint,
+  DELETED_CARDS_LIST_HINT,
   EDIT_CARD_BUTTON,
   EDIT_CARD_CANCEL,
   EDIT_CARD_DONE,
@@ -529,8 +530,32 @@ describe('WO-61 卡片刪除、10 秒復原與最近刪除接線驗證（CardsSc
     expect(deletedListHtml).toContain('角色');
     expect(deletedListHtml).toContain('含 1 張子卡片');
     expect(deletedListHtml).toContain(PUT_BACK_ORIGINAL_BUTTON);
-    expect(deletedListHtml).toContain('data-testid="deleted-cards-back-btn"');
-    expect(deletedListHtml).toContain(deletedCardsListHint('這支手機'));
+    // WO-167：標題與返回改由「找回」外殼提供，清單內不再有自己的返回鈕。
+    expect(deletedListHtml).toContain('data-testid="recover-back"');
+    expect(deletedListHtml).toContain('‹ 找回');
+    expect(deletedListHtml).not.toContain('data-testid="deleted-cards-back-btn"');
+    expect(deletedListHtml).toContain(DELETED_CARDS_LIST_HINT);
+    expect(deletedListHtml).not.toContain('分類清單最下方');
+  });
+
+  it('WO-167 資料集捷徑：總頁只有「最近刪除的卡片」一列，沒有「舊版本」分頁與灰掉的鈕', () => {
+    const hubHtml = renderCardsScreen('/p/fog/cards', {
+      initialShowRecoverHub: true,
+      initialDeletedCards: [sampleDeletedRecord],
+    });
+    expect(hubHtml).toContain('data-testid="recover-sheet"');
+    expect(hubHtml).toContain('data-testid="recover-tab-deleted"');
+    expect(hubHtml).not.toContain('data-testid="recover-tab-versions"');
+    expect(hubHtml).not.toContain('舊版本');
+    expect(hubHtml).toContain('data-testid="recover-row-cards"');
+    for (const id of ['trash', 'chapters', 'manual', 'auto']) {
+      expect(hubHtml).not.toContain(`data-testid="recover-row-${id}"`);
+    }
+    // 總頁的列都是可以按的按鈕（資料集做不到的列整列不出現，不放灰掉的鈕）
+    const hubRows = hubHtml.split('class="recover-rows"')[1] ?? '';
+    expect(hubRows).toContain('recover-row');
+    expect(hubRows).not.toContain('disabled');
+    expect(hubHtml).not.toContain('data-testid="deleted-cards-pane"');
   });
 
   it('WO-61 整理分類按鈕入口：分類清單提供「整理分類」按鈕（尺寸 ≥ 44×44）', () => {

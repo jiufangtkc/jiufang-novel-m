@@ -2,7 +2,7 @@ import { BackIcon } from './Icons';
 import {
   DELETED_CARDS_EMPTY,
   DELETED_CARDS_TITLE,
-  deletedCardsListHint,
+  DELETED_CARDS_LIST_HINT,
   PUT_BACK_ORIGINAL_BUTTON,
 } from '../copy/cardEditCopy';
 import { BACK_TO_CATEGORIES_ARIA, displayCardTitle } from '../copy/userFacing';
@@ -27,7 +27,7 @@ export function DeletedCardsList({
   onRestore,
   onBack,
   embedded = false,
-  device = '這支手機',
+  // WO-167 第二段：清單說明句不再依裝置變化，device 仍保留給呼叫端傳入。
   layoutMode = 'phone-portrait',
 }: DeletedCardsListProps) {
   const getCategoryName = (catId: string) => {
@@ -68,7 +68,7 @@ export function DeletedCardsList({
 
       <div className="deleted-cards-body">
         <p className="deleted-cards-hint" data-testid="deleted-cards-hint">
-          {deletedCardsListHint(device)}
+          {DELETED_CARDS_LIST_HINT}
         </p>
 
         {deletedCards.length === 0 ? (

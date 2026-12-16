@@ -156,11 +156,15 @@ describe('WO-167 找回外殼', () => {
     expect(html).not.toContain('<h2');
   });
 
-  it('版號一致，0.23.0 有兩句改版說明', () => {
+  it('版號一致，0.23.0 有兩句改版說明，0.23.1 只有資料集一句', () => {
     expectVersionsConsistent();
-    expect(releaseNote('0.23.0').items).toEqual([
+    const two = [
       '救回東西集中到『找回』，分成『刪掉的東西』和『舊版本』兩頁。',
       '寫作頁的 ⋯ 多了『留一版』，可以隨時把現在的稿子留一份。',
+    ];
+    expect(releaseNote('0.23.0').items).toEqual(two);
+    expect(releaseNote('0.23.1').items).toEqual([
+      '資料集最下方的「最近刪除的卡片」也接到「找回」，按「‹ 找回」可以回總頁。',
     ]);
   });
 });
