@@ -143,7 +143,7 @@ describe('D-04 補 WO-166 操作結果（真實瀏覽器）', () => {
     const address = httpServer.address();
     if (!address || typeof address === 'string') throw new Error('無法取得測試伺服器的連接埠');
     baseUrl = `http://127.0.0.1:${address.port}`;
-    browser = await pw.chromium.launch({ executablePath, chromiumSandbox: true });
+    browser = await pw.chromium.launch({ executablePath, args: ['--no-sandbox'] });
   }, 180000);
 
   afterAll(async () => {
