@@ -235,7 +235,8 @@ describe('WO-138 修正輪 1：真實瀏覽器互動驗收（三大必修＋超�
 
       // 從第二章打開刪稿暫存區，對原屬第一章但對不上原處的項目按「放回原章」
       await page.locator('[data-testid="format-more-topbar"]').tap();
-      await page.locator('[data-testid="format-menu-trash-open"]').tap();
+      await page.locator('[data-testid="format-menu-recover-open"]').tap();
+      await page.locator('[data-testid="recover-row-trash"]').tap();
       await page.locator('[data-testid="trash-item-trash-cross-1"]').tap();
       await page.locator('[data-testid="trash-put-back"]').tap();
 
@@ -256,7 +257,8 @@ describe('WO-138 修正輪 1：真實瀏覽器互動驗收（三大必修＋超�
 
       // 再測跨章「選一章放回」到第二章
       await page.locator('[data-testid="format-more-topbar"]').tap();
-      await page.locator('[data-testid="format-menu-trash-open"]').tap();
+      await page.locator('[data-testid="format-menu-recover-open"]').tap();
+      await page.locator('[data-testid="recover-row-trash"]').tap();
       await page.locator('[data-testid="trash-item-trash-gone-1"]').tap();
       await page.locator('[data-testid="trash-pick-chapter"]').tap();
       await page.locator('[data-testid="trash-pick-target-ch-2"]').tap();
@@ -284,7 +286,8 @@ describe('WO-138 修正輪 1：真實瀏覽器互動驗收（三大必修＋超�
       await page.locator('[data-testid="writing-input"]').waitFor({ state: 'visible' });
 
       await page.locator('[data-testid="format-more-topbar"]').tap();
-      await page.locator('[data-testid="format-menu-trash-open"]').tap();
+      await page.locator('[data-testid="format-menu-recover-open"]').tap();
+      await page.locator('[data-testid="recover-row-trash"]').tap();
 
       // 補原因並按「記下原因」
       await page.locator('[data-testid="trash-item-trash-cross-1"]').tap();
@@ -381,7 +384,8 @@ describe('WO-138 修正輪 1：真實瀏覽器互動驗收（三大必修＋超�
 
       // 打開刪稿暫存區確認短段已收進來
       await page.locator('[data-testid="format-more-topbar"]').tap();
-      await page.locator('[data-testid="format-menu-trash-open"]').tap();
+      await page.locator('[data-testid="format-menu-recover-open"]').tap();
+      await page.locator('[data-testid="recover-row-trash"]').tap();
       const sheetText = await page.locator('[data-testid="trash-list"]').textContent();
       expect(sheetText).toContain('這是一段很短的對白，只有十幾個字。');
     } finally {
@@ -584,7 +588,8 @@ describe('WO-138 修正輪 1：真實瀏覽器互動驗收（三大必修＋超�
 
       // 打開刪稿暫存區清單時隱藏
       await mobilePage.locator('[data-testid="format-more-topbar"]').tap();
-      await mobilePage.locator('[data-testid="format-menu-trash-open"]').tap();
+      await mobilePage.locator('[data-testid="format-menu-recover-open"]').tap();
+      await mobilePage.locator('[data-testid="recover-row-trash"]').tap();
       await mobilePage.locator('[data-testid="trash-sheet"]').waitFor({ state: 'visible' });
       expect(await selNotice.count()).toBe(0);
       await mobilePage.locator('[data-testid="trash-close"]').tap();

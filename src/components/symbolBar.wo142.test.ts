@@ -141,13 +141,13 @@ describe('WO-142 EditorPane 接線（原始碼比對）', () => {
   it('選單項、選單項數與 getMenuItemCount 一致', () => {
     expect(src).toContain("id: 'symbol-bar-toggle'");
     expect(src).toContain('symbolBarEnabled ? SYMBOL_BAR_MENU_HIDE : SYMBOL_BAR_MENU_SHOW');
-    // extraMenuItems 的固定項（不含有選取才出現的那個）：quick-idea-open（WO-144）、versions-open、trash-open、symbol-bar-toggle
+    // extraMenuItems 的固定項（不含有選取才出現的那個）：quick-idea-open（WO-144）、keep-version、recover-open（WO-167）、symbol-bar-toggle
     const block = src.slice(src.indexOf('const extraMenuItems'), src.indexOf('const formatTools'));
     const ids = [...block.matchAll(/id: '([^']+)'/g)].map((m) => m[1]);
     expect(ids).toEqual([
       'quick-idea-open',
-      'versions-open',
-      'trash-open',
+      'keep-version',
+      'recover-open',
       'symbol-bar-toggle',
       'trash-move-selection',
     ]);

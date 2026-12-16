@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { undoMeterStyle } from './undoMeterStyle';
 import {
   TRASH_BACK_LABEL,
   TRASH_CLOSE_ARIA,
@@ -50,6 +52,7 @@ import {
   type TrashPutBackPlan,
 } from '../domain/trash';
 import type { LayoutMode } from '../layout';
+import { RecoverBackButton } from './RecoverSheet';
 
 const UNDO_BAR_DURATION_MS = 10_000;
 const SHEET_STATUS_DURATION_MS = 3_500;
@@ -64,6 +67,12 @@ export interface TrashSheetProps {
   layoutMode: LayoutMode;
   isComposing: () => boolean;
   onClose: () => void;
+  /** WO-167：回「找回」總頁。 */
+  onBackToRecover?: () => void;
+  /** 「找回」還開著（只是回到總頁）：10 秒內的「復原」留著，剩餘時間照舊。 */
+  keepUndo?: boolean;
+  /** 找回總頁上放「復原」的位置；清單沒開、但找回還開著時，復原條改畫在這裡。 */
+  undoHost?: HTMLElement | null;
   onUpdateReason: (itemId: string, reason: string) => void;
   onPutBack: (
     item: TrashItem,
@@ -96,6 +105,9 @@ export function TrashSheet({
   layoutMode,
   isComposing,
   onClose,
+  onBackToRecover,
+  keepUndo = false,
+  undoHost = null,
   onUpdateReason,
   onPutBack,
   onDiscard,
@@ -114,10 +126,10 @@ export function TrashSheet({
       setSelectedId(null);
       setReasonDraft('');
       setConfirmDiscardId(null);
-      setUndoState(null);
       setSheetStatus(null);
+      if (!keepUndo) setUndoState(null);
     }
-  }, [open]);
+  }, [open, keepUndo]);
 
   useEffect(() => {
     if (!undoState) return;
@@ -155,8 +167,6 @@ export function TrashSheet({
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
   }, [open, layoutMode, confirmDiscardId, onClose]);
-
-  if (!open) return null;
 
   const isReadOnly = trashRead.kind === 'newer-revision' || trashRead.kind === 'corrupt';
   const selectedItem = selectedId ? items.find((item) => item.itemId === selectedId) ?? null : null;
@@ -241,6 +251,19 @@ export function TrashSheet({
     return null;
   };
 
+  const undoBar = undoState ? (
+    <div className="undo-bar trash-undo-bar" data-testid="trash-undo-bar" key={undoState.token}>
+      <span>{TRASH_DISCARDED_BAR}</span>
+      <button type="button" data-testid="trash-undo-btn" onClick={handleUndoDiscard}>
+        {TRASH_UNDO_BUTTON}
+      </button>
+      <span className="undo-meter" style={undoMeterStyle(undoState.token)} />
+    </div>
+  ) : null;
+
+  // 清單沒開、但「找回」還開著（停在總頁）：復原條改畫到總頁上，倒數照原本的算。
+  if (!open) return keepUndo && undoHost && undoBar ? createPortal(undoBar, undoHost) : null;
+
   const limitHint = renderLimitHint();
   const writableTargets = activeView === 'pick' ? listWritableTargetNodes(nodes) : [];
 
@@ -284,6 +307,7 @@ export function TrashSheet({
             {TRASH_CLOSE_LABEL}
           </button>
         </header>
+        {onBackToRecover && activeView === 'list' ? <RecoverBackButton onBack={onBackToRecover} /> : null}
 
         {sheetStatus ? (
           <div
@@ -310,19 +334,7 @@ export function TrashSheet({
 
           {activeView === 'list' && !isReadOnly ? (
             <>
-              {undoState ? (
-                <div className="undo-bar trash-undo-bar" data-testid="trash-undo-bar" key={undoState.token}>
-                  <span>{TRASH_DISCARDED_BAR}</span>
-                  <button
-                    type="button"
-                    data-testid="trash-undo-btn"
-                    onClick={handleUndoDiscard}
-                  >
-                    {TRASH_UNDO_BUTTON}
-                  </button>
-                  <span className="undo-meter" />
-                </div>
-              ) : null}
+              {undoBar}
 
               {items.length > 0 ? (
                 <div className="trash-usage-box">
