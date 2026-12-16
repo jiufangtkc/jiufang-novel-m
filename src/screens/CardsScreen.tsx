@@ -6,6 +6,8 @@ import { CardEditor } from '../components/CardEditor';
 import { cardContentPreviewPlainText } from '../components/cardMarkdown';
 import { CategoryManager } from '../components/CategoryManager';
 import { DeletedCardsList } from '../components/DeletedCardsList';
+import { RecoverFocusScope } from '../components/RecoverFocusScope';
+import { RecoverHub, RecoverSheet, RECOVER_LIST_TITLES } from '../components/RecoverSheet';
 import './cardsScreen.css';
 import {
   BACK_TO_CARDS_ARIA,
@@ -133,6 +135,8 @@ export interface CardsScreenProps {
   initialShowCardMenu?: boolean;
   initialConfirmDeleteCardId?: string | null;
   initialShowDeletedCards?: boolean;
+  /** WO-167：測試用，直接停在「找回」總頁。 */
+  initialShowRecoverHub?: boolean;
   initialDeletedCards?: readonly DeletedCardRecord[];
   initialDeletedCardIds?: readonly string[];
   initialUndoRecord?: DeletedCardRecord | null;
@@ -163,6 +167,7 @@ function CardsScreenBody(props: CardsScreenProps) {
     initialShowCardMenu = false,
     initialConfirmDeleteCardId = null,
     initialShowDeletedCards = false,
+    initialShowRecoverHub = false,
     initialDeletedCards = [],
     initialDeletedCardIds = [],
     initialUndoRecord = null,
@@ -199,7 +204,9 @@ function CardsScreenBody(props: CardsScreenProps) {
   const [confirmDeleteCardId, setConfirmDeleteCardId] = useState<string | null>(
     initialConfirmDeleteCardId,
   );
+  // WO-167：showDeletedCards＝「最近刪除的卡片」清單開著；showRecoverHub＝停在「找回」總頁。兩者都沒開就是沒開「找回」。
   const [showDeletedCards, setShowDeletedCards] = useState(initialShowDeletedCards);
+  const [showRecoverHub, setShowRecoverHub] = useState(initialShowRecoverHub);
   const [deletedCards, setDeletedCards] = useState<readonly DeletedCardRecord[]>(
     initialDeletedCards,
   );
@@ -1214,6 +1221,61 @@ function CardsScreenBody(props: CardsScreenProps) {
     );
   };
 
+  // WO-167：「找回」外殼。資料集只做得到「最近刪除的卡片」，總頁只列這一列。
+  const closeRecover = () => {
+    setShowDeletedCards(false);
+    setShowRecoverHub(false);
+  };
+  const renderRecoverOverlay = () => {
+    if (!showDeletedCards && !showRecoverHub) return null;
+    return (
+      <RecoverFocusScope view={showDeletedCards ? 'list' : 'hub'}>
+        {renderRecoverSheet()}
+      </RecoverFocusScope>
+    );
+  };
+  const renderRecoverSheet = () => {
+    if (showDeletedCards) {
+      return (
+        <RecoverSheet
+          title={RECOVER_LIST_TITLES.cards}
+          testId="recover-cards-sheet"
+          layoutMode={layoutMode}
+          onBack={() => {
+            setShowDeletedCards(false);
+            setShowRecoverHub(true);
+          }}
+          onClose={closeRecover}
+        >
+          <DeletedCardsList
+            embedded
+            deletedCards={deletedCards}
+            categories={categories}
+            onRestore={handleRestoreFromList}
+            device={getDeviceName(layoutMode, pointerMode)}
+            layoutMode={layoutMode}
+          />
+        </RecoverSheet>
+      );
+    }
+    if (showRecoverHub) {
+      return (
+        <RecoverSheet layoutMode={layoutMode} onClose={closeRecover}>
+          <RecoverHub
+            tab="deleted"
+            counts={{ cards: deletedCards.length }}
+            onTab={() => undefined}
+            onPick={() => {
+              setShowRecoverHub(false);
+              setShowDeletedCards(true);
+            }}
+          />
+        </RecoverSheet>
+      );
+    }
+    return null;
+  };
+
   // 10 秒復原 Toast
   const renderUndoToast = () => {
     if (!undoState) return null;
@@ -1292,16 +1354,6 @@ function CardsScreenBody(props: CardsScreenProps) {
 
         {/* 第 2 欄：卡片清單或最近刪除清單 */}
         <section className="cards-col cards-col-list" data-testid="cards-col-list">
-          {showDeletedCards ? (
-            <DeletedCardsList
-              deletedCards={deletedCards}
-              categories={categories}
-              onRestore={handleRestoreFromList}
-              onBack={() => setShowDeletedCards(false)}
-              device={getDeviceName('wide', pointerMode)}
-              layoutMode="wide"
-            />
-          ) : (
             <>
               <header className="topbar">
                 <h2>{currentCategory ? currentCategory.name : CARDS_COLUMN_CARDS}</h2>
@@ -1325,7 +1377,6 @@ function CardsScreenBody(props: CardsScreenProps) {
                 )}
               </div>
             </>
-          )}
         </section>
 
         {/* 第 3 欄：卡片內容（內容區限寬約 720） */}
@@ -1346,6 +1397,7 @@ function CardsScreenBody(props: CardsScreenProps) {
 
         {renderCardActionSheet()}
         {renderDeleteConfirmDialog()}
+        {renderRecoverOverlay()}
         {renderUndoToast()}
       </div>
     );
@@ -1399,16 +1451,7 @@ function CardsScreenBody(props: CardsScreenProps) {
 
         {/* 右欄：卡片內容、卡片清單或最近刪除 */}
         <section className="cards-col cards-col-main" data-testid="cards-col-main">
-          {showDeletedCards ? (
-            <DeletedCardsList
-              deletedCards={deletedCards}
-              categories={categories}
-              onRestore={handleRestoreFromList}
-              onBack={() => setShowDeletedCards(false)}
-              device={getDeviceName('medium', pointerMode)}
-              layoutMode="medium"
-            />
-          ) : currentCard ? (
+          {currentCard ? (
             <>
               <header className="topbar">
                 <button
@@ -1451,6 +1494,7 @@ function CardsScreenBody(props: CardsScreenProps) {
 
         {renderCardActionSheet()}
         {renderDeleteConfirmDialog()}
+        {renderRecoverOverlay()}
         {renderUndoToast()}
       </div>
     );
@@ -1476,7 +1520,7 @@ function CardsScreenBody(props: CardsScreenProps) {
         data-layout="phone-landscape"
       >
         <aside
-          className={`cards-drawer-pane${editorMode === 'edit' || showDeletedCards || isOrganizingCategories ? ' is-full-width' : ''}`}
+          className={`cards-drawer-pane${editorMode === 'edit' || isOrganizingCategories ? ' is-full-width' : ''}`}
           data-testid="cards-drawer"
         >
           {isOrganizingCategories ? (
@@ -1493,15 +1537,6 @@ function CardsScreenBody(props: CardsScreenProps) {
                 setOpenAddCategoryDialog(false);
               }}
               openAddDialog={openAddCategoryDialog}
-              layoutMode="phone-landscape"
-            />
-          ) : showDeletedCards ? (
-            <DeletedCardsList
-              deletedCards={deletedCards}
-              categories={categories}
-              onRestore={handleRestoreFromList}
-              onBack={() => setShowDeletedCards(false)}
-              device={getDeviceName('phone-landscape', pointerMode)}
               layoutMode="phone-landscape"
             />
           ) : currentCard ? (
@@ -1621,6 +1656,7 @@ function CardsScreenBody(props: CardsScreenProps) {
 
         {renderCardActionSheet()}
         {renderDeleteConfirmDialog()}
+        {renderRecoverOverlay()}
         {renderUndoToast()}
       </div>
     );
@@ -1650,25 +1686,7 @@ function CardsScreenBody(props: CardsScreenProps) {
         />
         {renderCardActionSheet()}
         {renderDeleteConfirmDialog()}
-        {renderUndoToast()}
-      </div>
-    );
-  }
-
-  // 最近刪除頁
-  if (showDeletedCards) {
-    return (
-      <div className="page cards-page" data-testid="cards-screen" data-layout="phone-portrait">
-        <DeletedCardsList
-          deletedCards={deletedCards}
-          categories={categories}
-          onRestore={handleRestoreFromList}
-          onBack={() => setShowDeletedCards(false)}
-          device={getDeviceName('phone-portrait', pointerMode)}
-          layoutMode="phone-portrait"
-        />
-        {renderCardActionSheet()}
-        {renderDeleteConfirmDialog()}
+        {renderRecoverOverlay()}
         {renderUndoToast()}
       </div>
     );
@@ -1705,6 +1723,7 @@ function CardsScreenBody(props: CardsScreenProps) {
 
         {renderCardActionSheet()}
         {renderDeleteConfirmDialog()}
+        {renderRecoverOverlay()}
         {renderUndoToast()}
       </div>
     );
@@ -1742,6 +1761,7 @@ function CardsScreenBody(props: CardsScreenProps) {
 
         {renderCardActionSheet()}
         {renderDeleteConfirmDialog()}
+        {renderRecoverOverlay()}
         {renderUndoToast()}
       </div>
     );
@@ -1764,6 +1784,7 @@ function CardsScreenBody(props: CardsScreenProps) {
 
       {renderCardActionSheet()}
       {renderDeleteConfirmDialog()}
+      {renderRecoverOverlay()}
       {renderUndoToast()}
     </div>
   );

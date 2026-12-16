@@ -126,13 +126,33 @@ import { useBookSearch } from '../components/BookSearchPanelState';
 import { BOOK_SEARCH_TAB_SEARCH, BOOK_SEARCH_TAB_TREE, BOOK_SEARCH_TITLE } from '../copy/bookSearchCopy';
 import { WritingCardsDrawer, type CardJumpTarget } from '../components/WritingCardsDrawer';
 import { useLayout } from '../layout';
-import { getProjectCards, useProject, useSample } from '../state/sampleStore';
+import {
+  getProjectCards,
+  getProjectChapterVersions,
+  getProjectTrash,
+  useProject,
+  useSample,
+} from '../state/sampleStore';
 import { aliveNearId, markWriteChapterOpen, readWritePlace } from '../state/navMemory';
 import { getCardEditSnapshot, subscribeCardEdit } from '../state/writingCardEditSession';
 import { BookTitleButton, InlineBookTitle, useBookRename } from './bookTitleUi';
 import { ChapterTree } from './ChapterTree';
 import { volumeStillExists } from './treeInlineAdd';
 import { EditorPane } from './EditorPane';
+import {
+  RECOVER_LIST_TITLES,
+  RecoverHub,
+  RecoverSheet,
+  recoverTabOf,
+  type RecoverCounts,
+  type RecoverListId,
+  type RecoverTab,
+} from '../components/RecoverSheet';
+import { DeletedCardsList } from '../components/DeletedCardsList';
+import { readWritingCardsData } from '../components/writingCardsData';
+import { getDeviceName, restoredCardToast } from '../copy/cardEditCopy';
+import { versionsForChapter } from '../domain/manuscriptVersions';
+import type { DeletedCardRecord } from '../domain/cardArchive';
 import { focusTitleInput } from './titleCaret';
 import { loadTreePlace, saveTreePlace, scrollTopForRow, type TreePlace } from './treeScroll';
 import { reduceDrag, type DragState } from './dragSession';
@@ -224,9 +244,16 @@ export function WriteScreen() {
   const [drop, setDrop] = useState<{ id: string; after: boolean } | null>(null);
   const [nameError, setNameError] = useState(false);
   const [renameIntent, setRenameIntent] = useState<RenameIntent>('stay');
-  const [versionFor, setVersionFor] = useState<string | null>(null);
+  // WO-167：「找回」。list 為 null 是總頁；chapterId 是「舊版本」頁看的那一章，沒有目前章的入口為 null。
+  const [recoverAt, setRecoverAt] = useState<{
+    list: RecoverListId | null;
+    tab: RecoverTab;
+    chapterId: string | null;
+    focusNote: boolean;
+  } | null>(null);
+  const [recoverUndoHost, setRecoverUndoHost] = useState<HTMLElement | null>(null);
   const [preview, setPreview] = useState<ChapterVersion | null>(null);
-  const [deletedOpen, setDeletedOpen] = useState(false);
+  const restoringCardIdsRef = useRef(new Set<string>());
   const [editorEpoch, setEditorEpoch] = useState(0);
   const [freshChapterId, setFreshChapterId] = useState<string | null>(null);
   const [highlightId, setHighlightId] = useState<string | null>(chapterId ?? null);
@@ -288,6 +315,18 @@ export function WriteScreen() {
     // 只看搜尋是否顯示在目錄區塊
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchInLeft]);
+  function openRecover(list: RecoverListId | null, forChapterId: string | null, focusNote = false) {
+    setPreview(null);
+    setRecoverAt({ list, tab: list ? recoverTabOf(list) : 'deleted', chapterId: forChapterId, focusNote });
+  }
+  function showRecoverList(list: RecoverListId | null) {
+    setRecoverAt((current) => (current ? { ...current, list, focusNote: false } : current));
+  }
+  function closeRecover() {
+    setRecoverAt(null);
+    setPreview(null);
+  }
+
   function chooseLeftTab(tab: LeftTab, persist = true) {
     setTabState({ projectId, tab });
     if (persist) saveTreeTab(sessionStoreOrNull(), projectId, tab);
@@ -301,7 +340,12 @@ export function WriteScreen() {
 
   useEffect(() => {
     setMenu(null);
+    closeRecover();
   }, [chapterId]);
+
+  useEffect(() => {
+    if (focusMode) closeRecover();
+  }, [focusMode]);
 
   useLayoutEffect(() => {
     if (!project) return;
@@ -697,7 +741,7 @@ export function WriteScreen() {
         : expandToNode(placeRecovered(current, record, atEnd), record.node.id);
       const { persisted } = await actions.restoreDeletedChapter(book.id, record, placed);
       if (persisted) {
-        setDeletedOpen(false);
+        closeRecover();
       }
       setUndo(null);
       pendingScroll.current = record.node.id;
@@ -732,8 +776,25 @@ export function WriteScreen() {
       updateNode(book.nodes, node.id, (item) => nodeAfterVersionRestore(item, { content: nextContent })),
     );
     if (chapterId === node.id) setEditorEpoch((value) => value + 1);
-    setPreview(null);
-    setVersionFor(null);
+    closeRecover();
+  }
+
+  async function recoverCard(record: DeletedCardRecord, categoryName: string) {
+    if (restoringCardIdsRef.current.has(record.id)) return;
+    restoringCardIdsRef.current.add(record.id);
+    let persisted = true;
+    try {
+      const result = await actions.restoreDeletedCard(book.id, record, {
+        onPersistResult: (ok) => {
+          persisted = ok;
+        },
+      });
+      if (result && persisted) actions.toast(restoredCardToast(record.title, categoryName));
+    } catch {
+      // 與資料集頁相同：失敗時紀錄留在清單裡
+    } finally {
+      restoringCardIdsRef.current.delete(record.id);
+    }
   }
 
   function shift(id: string, delta: -1 | 1) {
@@ -844,6 +905,24 @@ export function WriteScreen() {
   ]
     .filter(Boolean)
     .join(' ');
+
+  // WO-167：這個入口做得到哪些清單。刪稿暫存區與自己留的版本要有打開著的那一章才做得到。
+  const recoverCounts: RecoverCounts = {};
+  if (recoverAt) {
+    if (chapter) recoverCounts.trash = getProjectTrash(state, book.id).length;
+    recoverCounts.chapters = archive.deleted.length;
+    recoverCounts.cards = archive.deletedCards?.length ?? 0;
+    const versionChapterId = recoverAt.chapterId;
+    if (versionChapterId) {
+      if (chapter?.id === versionChapterId) {
+        recoverCounts.manual = versionsForChapter(getProjectChapterVersions(state, book.id), versionChapterId).length;
+      }
+      recoverCounts.auto = archive.versions[versionChapterId]?.length ?? 0;
+    }
+  }
+  const versionFor = recoverAt?.list === 'auto' ? recoverAt.chapterId : null;
+  const cardsData = recoverAt?.list === 'cards' ? readWritingCardsData(state, book.id, book) : null;
+  const backToHub = () => showRecoverList(null);
 
   return (
     <div
@@ -1008,7 +1087,7 @@ export function WriteScreen() {
             }}
           />
           {archive.deleted.length > 0 ? (
-            <button type="button" className="recover-deleted" data-testid="find-deleted" onClick={() => setDeletedOpen(true)}>
+            <button type="button" className="recover-deleted" data-testid="find-deleted" onClick={() => openRecover('chapters', null)}>
               {TREE_FIND_DELETED}
             </button>
           ) : null}
@@ -1121,6 +1200,15 @@ export function WriteScreen() {
             cardJumpTarget={cardJumpTarget}
             onJumpToCard={handleJumpToCard}
             onClearCardJump={clearCardJump}
+            recover={{
+              list: recoverAt?.list ?? null,
+              focusNote: recoverAt?.focusNote ?? false,
+              active: recoverAt !== null,
+              undoHost: recoverUndoHost,
+              open: (list, focusNote) => openRecover(list, chapter.id, focusNote),
+              back: backToHub,
+              close: closeRecover,
+            }}
           />
         ) : chapterId ? (
           <div className="editor-empty">
@@ -1252,7 +1340,7 @@ export function WriteScreen() {
               type="button"
               className="menu-item"
               onClick={() => {
-                setVersionFor(menuNode.id);
+                openRecover('auto', menuNode.id);
                 setMenu(null);
               }}
             >
@@ -1389,8 +1477,26 @@ export function WriteScreen() {
         />
       ) : null}
 
+      {recoverAt && recoverAt.list === null ? (
+        <RecoverSheet layoutMode={layoutMode} onClose={closeRecover}>
+          <RecoverHub
+            tab={recoverAt.tab}
+            counts={recoverCounts}
+            onTab={(tab) => setRecoverAt({ ...recoverAt, tab })}
+            onPick={showRecoverList}
+            undoHostRef={setRecoverUndoHost}
+          />
+        </RecoverSheet>
+      ) : null}
+
       {versionFor ? (
-        <Sheet title={TREE_FIND_VERSION} testId="version-sheet" onClose={() => { setVersionFor(null); setPreview(null); }}>
+        <RecoverSheet
+          title={RECOVER_LIST_TITLES.auto}
+          testId="version-sheet"
+          layoutMode={layoutMode}
+          onBack={backToHub}
+          onClose={preview ? () => setPreview(null) : closeRecover}
+        >
           {(archive.versions[versionFor] ?? []).length === 0 ? (
             <p className="hint">{TREE_VERSION_EMPTY}</p>
           ) : (
@@ -1405,11 +1511,11 @@ export function WriteScreen() {
               ))}
             </div>
           )}
-        </Sheet>
+        </RecoverSheet>
       ) : null}
 
       {preview ? (
-        <div className="sheet-backdrop" role="presentation" onClick={() => setPreview(null)}>
+        <div className="sheet-backdrop recover-preview-backdrop" role="presentation" onClick={() => setPreview(null)}>
           <div className="dialog" role="dialog" data-testid="version-preview" onClick={(event) => event.stopPropagation()}>
             <h2>{preview.title}</h2>
             <p className="hint">{TREE_VERSION_READONLY}</p>
@@ -1426,8 +1532,14 @@ export function WriteScreen() {
         </div>
       ) : null}
 
-      {deletedOpen ? (
-        <Sheet title={TREE_FIND_DELETED} testId="deleted-sheet" onClose={() => setDeletedOpen(false)}>
+      {recoverAt?.list === 'chapters' ? (
+        <RecoverSheet
+          title={RECOVER_LIST_TITLES.chapters}
+          testId="deleted-sheet"
+          layoutMode={layoutMode}
+          onBack={backToHub}
+          onClose={closeRecover}
+        >
           <div className="version-list">
             {archive.deleted.map((record) => (
               <div key={record.id} className="deleted-row">
@@ -1444,7 +1556,28 @@ export function WriteScreen() {
               </div>
             ))}
           </div>
-        </Sheet>
+        </RecoverSheet>
+      ) : null}
+
+      {cardsData ? (
+        <RecoverSheet
+          title={RECOVER_LIST_TITLES.cards}
+          testId="recover-cards-sheet"
+          layoutMode={layoutMode}
+          onBack={backToHub}
+          onClose={closeRecover}
+        >
+          <DeletedCardsList
+            embedded
+            deletedCards={archive.deletedCards ?? []}
+            categories={cardsData.categories}
+            onRestore={(record) =>
+              void recoverCard(record, cardsData.categories.find((c) => c.id === record.category)?.name ?? '未知分類')
+            }
+            device={getDeviceName(layoutMode, pointer)}
+            layoutMode={layoutMode}
+          />
+        </RecoverSheet>
       ) : null}
       {rename.dialogs}
     </div>

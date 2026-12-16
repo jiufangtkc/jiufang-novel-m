@@ -1,0 +1,141 @@
+/* WO-167：「找回」外殼。色票沿用既有 CSS 變數，觸控熱區至少 44px。
+   層級與刪稿暫存區、版本清單相同（280），才蓋得住側欄與浮動鈕。 */
+.sheet-backdrop.recover-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 280 !important;
+}
+
+/* 「自動留的舊版」的預覽視窗要疊在清單上面。 */
+.sheet-backdrop.recover-preview-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 290 !important;
+}
+
+/* 清單開著時放回卡片、寫入失敗的提示要看得到。更新提示不動。 */
+html:has(.recover-backdrop) .toast:not(.update-notice) {
+  z-index: 295;
+}
+
+html[data-focus-mode="true"] .recover-backdrop {
+  display: none !important;
+}
+
+.recover-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: min(84dvh, 680px);
+  box-sizing: border-box;
+  color: var(--text);
+}
+
+html[data-layout="phone-landscape"] .recover-sheet {
+  max-height: 94dvh;
+}
+
+.recover-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border);
+}
+
+.recover-sheet .recover-header h2 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+
+.recover-close,
+.recover-back {
+  flex-shrink: 0;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font-size: 15px;
+  cursor: pointer;
+}
+
+.recover-back {
+  align-self: flex-start;
+}
+
+.recover-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.recover-tabs {
+  display: flex;
+  gap: 8px;
+}
+
+.recover-tab {
+  flex: 1;
+  min-height: 44px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font-size: 16px;
+  cursor: pointer;
+}
+
+.recover-tab[aria-selected="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.recover-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 10px;
+}
+
+.recover-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 48px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 16px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.recover-count {
+  color: var(--muted);
+}
+
+.recover-close:focus-visible,
+.recover-back:focus-visible,
+.recover-tab:focus-visible,
+.recover-row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* 卡片清單原本是整欄版面，放進外殼後高度與捲動交給外殼。 */
+.recover-body .deleted-cards-pane {
+  height: auto;
+}
+
+.recover-body .deleted-cards-body {
+  padding: 0;
+  overflow: visible;
+}

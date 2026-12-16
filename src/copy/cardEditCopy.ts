@@ -123,6 +123,13 @@ export function deletedCardsListHint(deviceOrComputer: string | boolean = '這�
   return `最近刪除的 10 項會留在${device}，可從分類清單最下方的「最近刪除的卡片」放回來`;
 }
 
+/**
+ * WO-167 第二段（九方 2026-12-16 15:20 定稿）：「最近刪除的卡片」清單最上方的說明句。
+ * 從資料集或從寫作頁「找回」進來都說得通，句尾不加句號。
+ * 刪除確認視窗仍用上面的 deletedCardsListHint。
+ */
+export const DELETED_CARDS_LIST_HINT = '最近刪掉的卡片都在這裡，可以放回去';
+
 /** 放回原位置後提示 */
 export function restoredCardToast(title: string, categoryName: string): string {
   const displayTitle = title.trim() || '未命名卡片';

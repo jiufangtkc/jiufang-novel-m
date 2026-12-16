@@ -2,7 +2,7 @@ import { BackIcon } from './Icons';
 import {
   DELETED_CARDS_EMPTY,
   DELETED_CARDS_TITLE,
-  deletedCardsListHint,
+  DELETED_CARDS_LIST_HINT,
   PUT_BACK_ORIGINAL_BUTTON,
 } from '../copy/cardEditCopy';
 import { BACK_TO_CATEGORIES_ARIA, displayCardTitle } from '../copy/userFacing';
@@ -14,7 +14,9 @@ export interface DeletedCardsListProps {
   deletedCards: readonly DeletedCardRecord[];
   categories: readonly { id: string; name: string }[];
   onRestore: (record: DeletedCardRecord) => void;
-  onBack: () => void;
+  onBack?: () => void;
+  /** WO-167：放進「找回」外殼時，標題與返回由外殼提供。 */
+  embedded?: boolean;
   device?: string | boolean;
   layoutMode?: LayoutMode;
 }
@@ -24,7 +26,8 @@ export function DeletedCardsList({
   categories,
   onRestore,
   onBack,
-  device = '這支手機',
+  embedded = false,
+  // WO-167 第二段：清單說明句不再依裝置變化，device 仍保留給呼叫端傳入。
   layoutMode = 'phone-portrait',
 }: DeletedCardsListProps) {
   const getCategoryName = (catId: string) => {
@@ -48,22 +51,24 @@ export function DeletedCardsList({
       data-testid="deleted-cards-pane"
       data-layout={layoutMode}
     >
-      <header className="deleted-cards-header">
-        <button
-          type="button"
-          className="icon-button"
-          aria-label={BACK_TO_CATEGORIES_ARIA}
-          onClick={onBack}
-          data-testid="deleted-cards-back-btn"
-        >
-          <BackIcon />
-        </button>
-        <h2 className="deleted-cards-title">{DELETED_CARDS_TITLE}</h2>
-      </header>
+      {embedded ? null : (
+        <header className="deleted-cards-header">
+          <button
+            type="button"
+            className="icon-button"
+            aria-label={BACK_TO_CATEGORIES_ARIA}
+            onClick={onBack}
+            data-testid="deleted-cards-back-btn"
+          >
+            <BackIcon />
+          </button>
+          <h2 className="deleted-cards-title">{DELETED_CARDS_TITLE}</h2>
+        </header>
+      )}
 
       <div className="deleted-cards-body">
         <p className="deleted-cards-hint" data-testid="deleted-cards-hint">
-          {deletedCardsListHint(device)}
+          {DELETED_CARDS_LIST_HINT}
         </p>
 
         {deletedCards.length === 0 ? (

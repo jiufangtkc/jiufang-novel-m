@@ -100,7 +100,7 @@ describe('WO-156 B：兩種舊版改名一致', () => {
   });
 
   it('兩邊空白提示互相指路', () => {
-    expect(copy.TREE_VERSION_EMPTY).toContain('我自己留的版本');
+    expect(copy.TREE_VERSION_EMPTY).toContain('點「找回」的「舊版本」');
     expect(versionCopy.VERSION_EMPTY_HINT).toContain('自動留的舊版');
   });
 

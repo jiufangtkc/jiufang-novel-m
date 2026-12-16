@@ -94,14 +94,14 @@ import { countWords, createWordCountTracker } from '../domain/wordCount';
 import { versionsForChapter, type ManuscriptVersion } from '../domain/manuscriptVersions';
 import {
   VERSION_EVICTED_HINT,
-  VERSION_MENU_OPEN,
   VERSION_BOOK_RESTORE_OVER_LIMIT_TOAST,
   VERSION_RESTORE_OVER_LIMIT_TOAST,
   VERSION_UNDO_COMPOSING_TOAST,
   VERSION_UNDO_INVALID_TOAST,
   VERSION_UNDONE_TOAST,
-  versionMenuBadge,
 } from '../copy/manuscriptVersionCopy';
+import type { RecoverControl } from '../components/RecoverSheet';
+import { RECOVER_KEEP_VERSION, RECOVER_TITLE } from '../copy/recoverCopy';
 import {
   executeVersionRestore,
   executeVersionRestoreUndo,
@@ -112,14 +112,12 @@ import type { TrashCapturePayload } from '../editor/trashCapture';
 import {
   TRASH_CORNER_ADDED,
   TRASH_MENU_MOVE_SELECTION,
-  TRASH_MENU_OPEN,
   TRASH_MOVE_COMPOSING_TOAST,
   TRASH_MOVE_READONLY_TOAST,
   TRASH_PUT_BACK_END_TOAST,
   TRASH_PUT_BACK_ORIGINAL_TOAST,
   trashBlockedMessage,
   trashCornerAddedWithEvict,
-  trashMenuBadge,
   trashPutBackPickedToast,
 } from '../copy/trashCopy';
 import {
@@ -217,6 +215,7 @@ export function EditorPane({
   cardJumpTarget,
   onJumpToCard,
   onClearCardJump,
+  recover,
 }: {
   projectId: string;
   chapter: ChapterNode;
@@ -226,6 +225,8 @@ export function EditorPane({
   cardJumpTarget?: CardJumpTarget | null;
   onJumpToCard?: (target: { categoryId: string; cardId: string }) => void;
   onClearCardJump?: () => void;
+  /** WO-167：「找回」的開關由寫作頁掌管；這裡只負責刪稿暫存區與自己留的版本兩張清單。 */
+  recover?: RecoverControl;
 }) {
   const navigate = useNavigate();
   const location = useLocation();
@@ -435,7 +436,7 @@ export function EditorPane({
   const trashRead = getProjectTrashRead(state, projectId);
   const trashItems = getProjectTrash(state, projectId);
   const trashReadOnly = isProjectTrashReadOnly(state, projectId);
-  const [trashOpen, setTrashOpen] = useState(false);
+  const trashOpen = recover?.list === 'trash';
 
   // WO-140：稿子版本狀態與還原／versionRestoreUndo 接線
   const versionRead = getProjectChapterVersionRead(state, projectId);
@@ -443,8 +444,12 @@ export function EditorPane({
     getProjectChapterVersions(state, projectId),
     chapter.id,
   );
-  const [versionsOpen, setVersionsOpen] = useState(false);
+  const versionsOpen = recover?.list === 'manual';
   const versionSheetOpenedForRef = useRef({ projectId, chapterId: chapter.id });
+  // 版本清單打開的那一刻記下是哪一章，還原時用來擋「開著清單時換了章」。
+  useEffect(() => {
+    if (versionsOpen) versionSheetOpenedForRef.current = { projectId, chapterId: chapter.id };
+  }, [versionsOpen]);
   const stateRef = useRef(state);
   stateRef.current = state;
   const actionsRef = useRef(actions);
@@ -542,13 +547,6 @@ export function EditorPane({
     }, 5000);
     return () => window.clearTimeout(timer);
   }, [trashNotice]);
-
-  useEffect(() => {
-    if (focusMode) {
-      setTrashOpen(false);
-      setVersionsOpen(false);
-    }
-  }, [focusMode]);
 
   const captureMenuSelection = (event?: React.PointerEvent<HTMLButtonElement>) => {
     const el = ref.current;
@@ -697,7 +695,7 @@ export function EditorPane({
         }
         el.setSelectionRange(plan.insertEnd, plan.insertEnd);
       }
-      setTrashOpen(false);
+      recover?.close();
       actions.toast(
         isPicked
           ? trashPutBackPickedToast(chapter.title)
@@ -719,7 +717,7 @@ export function EditorPane({
         ? TRASH_PUT_BACK_ORIGINAL_TOAST
         : TRASH_PUT_BACK_END_TOAST;
     actions.putBackTrashItem(projectId, item.itemId, targetNodeId, plan.nextBody);
-    setTrashOpen(false);
+    recover?.close();
     navigate(`/p/${projectId}/write/${targetNodeId}`, {
       state: {
         trashJumpOffset: plan.insertStart,
@@ -827,7 +825,7 @@ export function EditorPane({
       targetVersion,
     });
     if (outcome.status === 'restored') {
-      setVersionsOpen(false);
+      recover?.close();
       const toastMessage = resolveVersionRestoreToast(outcome);
       if (toastMessage) {
         actionsRef.current.toast(toastMessage);
@@ -901,22 +899,14 @@ export function EditorPane({
         ]
       : []),
     {
-      id: 'versions-open',
-      label: VERSION_MENU_OPEN,
-      badge:
-        currentChapterVersions.length > 0
-          ? versionMenuBadge(currentChapterVersions.length)
-          : undefined,
-      onSelect: () => {
-        versionSheetOpenedForRef.current = { projectId, chapterId: chapter.id };
-        setVersionsOpen(true);
-      },
+      id: 'keep-version',
+      label: RECOVER_KEEP_VERSION,
+      onSelect: () => recover?.open('manual', true),
     },
     {
-      id: 'trash-open',
-      label: TRASH_MENU_OPEN,
-      badge: trashItems.length > 0 ? trashMenuBadge(trashItems.length) : undefined,
-      onSelect: () => setTrashOpen(true),
+      id: 'recover-open',
+      label: RECOVER_TITLE,
+      onSelect: () => recover?.open(null),
     },
     {
       id: 'symbol-bar-toggle',
@@ -1735,7 +1725,7 @@ export function EditorPane({
               message={trashNotice.message}
               onOpen={() => {
                 setTrashNotice(null);
-                setTrashOpen(true);
+                recover?.open('trash');
               }}
               onDismiss={() => setTrashNotice(null)}
             />
@@ -1759,7 +1749,10 @@ export function EditorPane({
         nodes={project?.nodes ?? []}
         layoutMode={layoutMode}
         isComposing={() => isComposingRef.current}
-        onClose={() => setTrashOpen(false)}
+        onClose={() => recover?.close()}
+        onBackToRecover={recover?.back}
+        keepUndo={recover?.active ?? false}
+        undoHost={recover?.undoHost}
         onUpdateReason={(itemId, reason) => actions.updateTrashReason(projectId, itemId, reason)}
         onPutBack={handlePutBackFromTrash}
         onDiscard={(item) => actions.removeTrashItem(projectId, item.itemId, { immediate: true })}
@@ -1777,7 +1770,11 @@ export function EditorPane({
         layoutMode={layoutMode}
         isComposing={() => isComposingRef.current}
         getCurrentContent={() => ref.current?.value ?? chapter.content ?? ''}
-        onClose={() => setVersionsOpen(false)}
+        onClose={() => recover?.close()}
+        onBackToRecover={recover?.back}
+        keepUndo={recover?.active ?? false}
+        undoHost={recover?.undoHost}
+        focusNote={recover?.focusNote}
         onSaveVersion={handleSaveChapterVersion}
         onUpdateNote={handleUpdateChapterVersionNote}
         onDiscard={handleDiscardChapterVersion}

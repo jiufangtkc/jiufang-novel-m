@@ -127,7 +127,7 @@ export function deleteConfirmShowsRecoverable(archivePersistOk: boolean): boolea
 /** 刪除確認底下的小字：手機與電腦各一句。 */
 export function deleteRecoverableHint(computer: boolean): string {
   const device = computer ? '這台電腦' : '這支手機';
-  return `最近刪除的 10 項會留在${device}，可從目錄最下方的「最近刪除的章幕」放回來`;
+  return `最近刪除的 10 項會留在${device}，可到寫作頁的「⋯」，點「找回」放回來`;
 }
 
 /**
@@ -195,7 +195,7 @@ export function treeDesktopHint(): string {
 export const TREE_FIND_VERSION = '自動留的舊版';
 export const TREE_FIND_DELETED = '最近刪除的章幕';
 export const TREE_VERSION_EMPTY =
-  '這一章還沒有自動留的舊版。也可以到寫作頁「⋯」→「我自己留的版本」看看。';
+  '這一章還沒有自動留的舊版。也可以到寫作頁的「⋯」，點「找回」的「舊版本」看看。';
 export const TREE_VERSION_PREVIEW = '預覽';
 export const TREE_VERSION_READONLY = '這一版只能看，按「用這一版」才會換上。';
 export const TREE_RESTORE_VERSION = '用這一版';

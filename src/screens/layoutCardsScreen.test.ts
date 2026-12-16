@@ -601,6 +601,27 @@ describe('WO-61 四種版面卡片編輯與挑顏色位置驗證', () => {
     expect(wideHtml).toContain('data-testid="category-manager-header-done-btn"');
   });
 
+  it('WO-167 資料集捷徑：四種版面都直接看到卡片清單，並有「‹ 找回」，總頁沒有「舊版本」', () => {
+    const layouts = [
+      ['phone-portrait', null],
+      ['phone-landscape', null],
+      ['medium', null],
+      ['wide', 'both'],
+    ] as const;
+    for (const [mode, pointer] of layouts) {
+      const listHtml = renderCardsScreenWithLayout(mode, pointer, { initialShowDeletedCards: true });
+      expect(listHtml).toContain('data-testid="recover-cards-sheet"');
+      expect(listHtml).toContain('data-testid="deleted-cards-pane"');
+      expect(listHtml).toContain('data-testid="recover-back"');
+      expect(listHtml).toContain('data-testid="recent-deleted-entry-btn"');
+
+      const hubHtml = renderCardsScreenWithLayout(mode, pointer, { initialShowRecoverHub: true });
+      expect(hubHtml).toContain('data-testid="recover-row-cards"');
+      expect(hubHtml).not.toContain('data-testid="recover-tab-versions"');
+      expect(hubHtml).not.toContain('舊版本');
+    }
+  });
+
   it('WO-61 四種版面畫面不出現「場景」與 AI 對話紀錄分類（renderToStaticMarkup）', () => {
     const layouts = [
       { mode: 'phone-portrait' as const, pointer: null },

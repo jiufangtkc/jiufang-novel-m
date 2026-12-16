@@ -12,6 +12,19 @@ export interface ReleaseNote {
 }
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  // WO-167 第二段（九方 2026-12-16 15:20 定稿）
+  {
+    version: '0.23.1',
+    items: ['資料集最下方的「最近刪除的卡片」也接到「找回」，按「‹ 找回」可以回總頁。'],
+  },
+  // WO-167（第一段）
+  {
+    version: '0.23.0',
+    items: [
+      '救回東西集中到『找回』，分成『刪掉的東西』和『舊版本』兩頁。',
+      '寫作頁的 ⋯ 多了『留一版』，可以隨時把現在的稿子留一份。',
+    ],
+  },
   // WO-166（暫定，待九方審）
   {
     version: '0.22.0',

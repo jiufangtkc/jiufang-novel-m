@@ -34,6 +34,7 @@ describe('WO-140 第 5 段：稿子版本暫定用字、選單與元件守衛驗
     expect(versionCopy.VERSION_SAVE_BUTTON).toBe('儲存新版本');
     expect(versionCopy.VERSION_NOTE_HINT).toBe('請寫一句備註（可留白）。');
     expect(versionCopy.VERSION_NOTE_PLACEHOLDER).toBe('例如「改稿前」');
+    expect(versionCopy.VERSION_SAVE_NOTE_PLACEHOLDER).toBe('例如：交給編輯前、改結局前');
     expect(versionCopy.VERSION_SAVED_TOAST).toBe('版本已儲存');
     expect(versionCopy.VERSION_DUPLICATE_HINT).toBe('內容與最新版本相同。');
     expect(versionCopy.VERSION_PREVIEW_BUTTON).toBe('預覽');
@@ -227,7 +228,8 @@ describe('WO-140 第 5 段：稿子版本暫定用字、選單與元件守衛驗
     expect(editorPaneSrc).toContain(
       'return 4 + (quickIdeaAvailable ? 1 : 0) + (hasSel ? 1 : 0);',
     );
-    expect(editorPaneSrc).toContain("id: 'versions-open'");
+    expect(editorPaneSrc).toContain("id: 'keep-version'");
+    expect(editorPaneSrc).toContain("id: 'recover-open'");
     expect(editorPaneSrc).toContain('halfWidth.rescan()');
   });
 
@@ -259,7 +261,7 @@ describe('WO-140 第 5 段：稿子版本暫定用字、選單與元件守衛驗
     expect(emptyHtml).toContain(versionCopy.VERSION_EMPTY_HINT);
     expect(emptyHtml).toContain(versionCopy.VERSION_SAVE_BUTTON);
     expect(emptyHtml).toContain(versionCopy.VERSION_NOTE_HINT);
-    expect(emptyHtml).toContain(versionCopy.VERSION_NOTE_PLACEHOLDER);
+    expect(emptyHtml).toContain(versionCopy.VERSION_SAVE_NOTE_PLACEHOLDER);
 
     const v1 = createManuscriptVersion({
       version_id: 'v-1',
