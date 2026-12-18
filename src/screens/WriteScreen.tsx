@@ -19,7 +19,9 @@ import {
   discardFreshChapter,
   neighborChapterId,
   withoutNode,
+  writingOrder,
 } from '../domain/chapterOps';
+import { writePath } from '../domain/openManuscript';
 import { titleForNewChapter } from '../domain/chapterTitle';
 import { nodesAfterStructureUndo, type StructureChange } from '../domain/structureUndo';
 import { nodesAfterDeleteUndo } from '../domain/undoDelete';
@@ -47,7 +49,7 @@ import { TreeMultiDeleteConfirm, TreeMultiDock, TreeMultiMoveList } from './Tree
 import { useTreeMulti, type ScreenMultiLevel } from './useTreeMulti';
 import { createScene } from '../domain/outline';
 import { PROGRESS_ORDER, progressLabel } from '../domain/labels';
-import { findNode, updateNode, type ChapterNode } from '../data/demo';
+import { findNode, updateNode, type ChapterNode, type DemoProject } from '../data/demo';
 import { flushLiveDraftNow, readLiveDraftFromEditor } from '../editor/liveDraft';
 import {
   CARDS_PANEL_ARIA,
@@ -130,6 +132,7 @@ import {
   getProjectCards,
   getProjectChapterVersions,
   getProjectTrash,
+  planBookImportUndo,
   useProject,
   useSample,
 } from '../state/sampleStore';
@@ -158,6 +161,11 @@ import { loadTreePlace, saveTreePlace, scrollTopForRow, type TreePlace } from '.
 import { reduceDrag, type DragState } from './dragSession';
 import { useBookArchive } from './useBookArchive';
 import { countWords } from '../domain/wordCount';
+import { useBookImport } from './useBookImport';
+import { BOOK_IMPORT_UNDO, BOOK_IMPORT_VIEW, IMPORT_TEXT_WORKING } from '../copy/userFacing';
+
+/** WO-170：找不到稿子時 useBookImport 的占位（hook 必須在提早 return 之前呼叫）。 */
+const EMPTY_IMPORT_PROJECT: DemoProject = { id: '', title: '', updatedLabel: '', bookGoal: 0, nodes: [] };
 
 type UndoBar = {
   text: string;
@@ -255,6 +263,12 @@ export function WriteScreen() {
   const [preview, setPreview] = useState<ChapterVersion | null>(null);
   const restoringCardIdsRef = useRef(new Set<string>());
   const [editorEpoch, setEditorEpoch] = useState(0);
+  // WO-170：書內匯入。單篇合併改了正文，要讓正文框重新載入。
+  const bookImport = useBookImport({
+    project: project ?? EMPTY_IMPORT_PROJECT,
+    beforeCommit: () => flushLiveDraftNow(),
+    onContentChanged: () => setEditorEpoch((epoch) => epoch + 1),
+  });
   const [freshChapterId, setFreshChapterId] = useState<string | null>(null);
   const [highlightId, setHighlightId] = useState<string | null>(chapterId ?? null);
   const [cardJumpTarget, setCardJumpTarget] = useState<CardJumpTarget | null>(null);
@@ -518,6 +532,47 @@ export function WriteScreen() {
 
   if (!project) return <ManuscriptNotFound />;
   const book = project;
+
+  // WO-170：書內匯入的完成提示與「復原」。資料在 state.bookImportUndo（10 秒倒數不隨換畫面重算）。
+  const importUndo = state.bookImportUndo && state.bookImportUndo.projectId === book.id ? state.bookImportUndo : null;
+  const importedIds = importUndo && importUndo.kind === 'chapters' ? new Set(importUndo.chapterIds) : undefined;
+  function viewImported() {
+    const target = importUndo?.firstChapterId;
+    if (!importUndo || !target) return;
+    actions.viewedBookImport(book.id);
+    remember(target);
+    navigate(`/p/${book.id}/write/${target}`);
+  }
+  function undoImported() {
+    if (!importUndo) return;
+    flushLiveDraftNow();
+    // 復原後目前這一章若被拿掉了，改去還在的章。
+    const afterNodes = planBookImportUndo(book, importUndo).nodes;
+    const removedCurrent = Boolean(chapterId && !findNode(afterNodes, chapterId));
+    const fallback = writingOrder(afterNodes).find((node) => node.type === 'file');
+    // 剛送出的編輯框字可能讓這次匯入當場結算（一改字就確認）；那時沒有東西可復原，也不跳頁。
+    if (!actions.undoBookImport(book.id)) return;
+    if (importUndo.kind === 'merge') setEditorEpoch((epoch) => epoch + 1);
+    if (removedCurrent) navigate(writePath(book.id, fallback?.id ?? null));
+  }
+  const importBar = importUndo ? (
+    <div className="undo-slot" key={importUndo.startedAt}>
+      <div className="undo-bar is-book-import" data-testid="book-import-bar-undo" role="status">
+        <span data-testid="book-import-done-text">{importUndo.doneText}</span>
+        <span className="book-import-actions">
+          {!importUndo.viewed && importUndo.firstChapterId ? (
+            <button type="button" data-testid="book-import-view" onClick={viewImported}>
+              {BOOK_IMPORT_VIEW}
+            </button>
+          ) : null}
+          <button type="button" data-testid="book-import-undo-btn" onClick={undoImported}>
+            {BOOK_IMPORT_UNDO}
+          </button>
+        </span>
+        <span className="undo-meter is-book-import" style={{ animationDelay: `-${Math.max(0, Date.now() - importUndo.startedAt)}ms` }} />
+      </div>
+    </div>
+  ) : null;
 
   const picked = pickedId ? findNode(book.nodes, pickedId) : null;
   const menuNode = menu ? findNode(book.nodes, menu.id) : null;
@@ -1084,8 +1139,15 @@ export function WriteScreen() {
               onAddVolume: () => addVolume(null),
               onAddChapter: addChapterInVolume,
               onAddScene: addScene,
+              onImportText: bookImport.pick,
             }}
+            importedIds={importedIds}
           />
+          {bookImport.reading ? (
+            <p className="hint" role="status" data-testid="book-import-reading">
+              {IMPORT_TEXT_WORKING}
+            </p>
+          ) : null}
           {archive.deleted.length > 0 ? (
             <button type="button" className="recover-deleted" data-testid="find-deleted" onClick={() => openRecover('chapters', null)}>
               {TREE_FIND_DELETED}
@@ -1107,6 +1169,7 @@ export function WriteScreen() {
             </div>
           </div>
         ) : null}
+        {importBar && treeVisible && !searchInLeft ? importBar : null}
         {searchInLeft ? null : showOrganize && multi.active ? (
           <TreeMultiDock
             level={multi.level}
@@ -1580,6 +1643,10 @@ export function WriteScreen() {
         </RecoverSheet>
       ) : null}
       {rename.dialogs}
+      {/* WO-170：書內匯入的選檔欄與視窗；目錄收起來時（按「去看看」之後）完成提示浮在寫作畫面。 */}
+      {bookImport.input}
+      {bookImport.dialog}
+      {importBar && (!treeVisible || searchInLeft) ? <div className="book-import-float" data-testid="book-import-float">{importBar}</div> : null}
     </div>
   );
 }

@@ -60,8 +60,12 @@ import { verifyExportedDatabase } from '../db/verifyDatabase';
 import {
   AUTOSAVE_FAILED_TOAST,
   AUTOSAVE_RESUMED_TOAST,
+  BOOK_IMPORT_DONE_MERGE,
+  BOOK_IMPORT_UNDONE_MERGE,
   BOOK_RENAME_FAIL,
   BOOK_RENAMED_TOAST,
+  bookImportDone,
+  bookImportUndone,
   IMPORT_DEFAULT_CHAPTER_TITLE,
   IMPORT_PREFACE_TITLE,
   NEW_NOVEL_CHAPTER_TITLE,
@@ -113,10 +117,18 @@ import {
   withoutProject,
   writeExportEvents,
   writeImportEvents,
+  type ImportEvent,
   type ImportEventRecord,
   type ProjectImportEvents,
   type TransferEventRecord,
 } from './importEvents';
+import {
+  insertImportedChapters,
+  mergedContent,
+  planChapterUndo,
+  sceneParentsOf,
+  type PlaceOption,
+} from '../domain/bookImport';
 import type { docxBytes } from '../domain/docxExport';
 import type { datasetDocxBytes } from '../domain/datasetDocx';
 import { datasetExportFilename, planDatasetExport, type DatasetFormat, type DatasetScope } from '../domain/datasetExport';
@@ -232,7 +244,7 @@ import {
   type ChapterNode,
   type DemoProject,
 } from '../data/demo';
-import { expandToNode, placeRecovered } from '../domain/chapterOps';
+import { expandToNode, placeRecovered, writingOrder } from '../domain/chapterOps';
 import { DEFAULT_PROJECT_CATEGORY_ORDER_RAW } from '../data/demoCards';
 import { isBuiltinSampleBook } from '../domain/builtinSampleBook';
 import { navMemoryKey, readNavMemory } from './navMemory';
@@ -388,6 +400,12 @@ export interface SampleState {
    * 檔內事件在 fileExtras[...].transfer.exportEvents，畫面次數一律用 projectExportEventsOf（以事件代號取聯集）。
    */
   exportEvents: TransferEventRecord;
+  /**
+   * WO-170：書內匯入「還能復原」的那一次（只在記憶體）。匯入事件（次數）在這 10 秒內只留在這裡，
+   * 不進 importEvents、不進 .db；時間到或不能再復原時才一次寫入（settleBookImport）。
+   * 這樣按「復原」時事件根本還沒寫進任何地方，不必去改 .db 附加表裡「既有列一律不刪不改」的列。
+   */
+  bookImportUndo?: BookImportUndo | null;
   /** WO-122：最近一次排版前的快照（只在記憶體，不寫入任何儲存、不進 .db）。沒有時為 null 或不存在。 */
   formatUndo?: FormatSnapshot | null;
   /** WO-140：最近一次回到舊版前的復原快照（只在記憶體，不寫入任何儲存、不進 .db）。沒有時為 null 或不存在。 */
@@ -411,6 +429,34 @@ export interface FileExtras {
   chapterVersions?: ChapterVersionRead;
 }
 
+/** WO-170：書內匯入可復原的紀錄（只在記憶體）。 */
+export interface BookImportUndo {
+  /** 倒數起點（毫秒）也當這一次的識別；倒數 10 秒不隨換畫面重算。 */
+  startedAt: number;
+  projectId: string;
+  kind: 'chapters' | 'merge';
+  /** 匯入成幾章（合併為 0）。 */
+  count: number;
+  /** 完成提示整句。 */
+  doneText: string;
+  chapterIds: string[];
+  /** 匯入當下每個幕原本屬於哪一章（復原時，作者搬進匯入章的幕搬回去）。 */
+  sceneParents: Record<string, string>;
+  firstChapterId: string | null;
+  /** 匯入前的單篇或長篇，復原時還原。 */
+  prevShape: DemoProject['shape'];
+  /** 單篇合併：被接上文字的那一章，與合併前的原文（復原時直接還原；一改正文就結算，復原期內正文不會被改）。 */
+  mergeChapterId?: string;
+  originalBody?: string;
+  /** 還沒寫入本機紀錄與 .db 的匯入事件。 */
+  eventId: string;
+  event: ImportEvent;
+  /** 已按過「去看看」：提示只留「復原」。 */
+  viewed: boolean;
+}
+
+export const BOOK_IMPORT_UNDO_MS = 10000;
+
 export type Action =
   | { type: 'dismiss-recent'; id: string }
   /** WO-116：這份稿子已從這個裝置刪掉（儲存層已清完），把記憶體裡所有屬於它的資料拿掉。 */
@@ -429,6 +475,13 @@ export type Action =
   | { type: 'note-started'; startedById: Record<string, number> }
   | { type: 'import-text'; project: DemoProject; dayKey: string; startedMs: number; importEvents: ImportEventRecord }
   | { type: 'set-import-events'; importEvents: ImportEventRecord }
+  /** WO-170：書內匯入。nodes 已含匯入的章（或合併後的正文），不經打字流程，所以不算今日字數。 */
+  | { type: 'book-import'; projectId: string; nodes: DemoProject['nodes']; shape: DemoProject['shape']; undo: BookImportUndo }
+  /** importEvents 有帶＝這次匯入的內容有留在稿子裡（作者改過、沒能全部拿掉），次數照算。 */
+  | { type: 'book-import-undo'; projectId: string }
+  | { type: 'book-import-viewed'; projectId: string }
+  /** WO-170：復原機會結束，匯入事件這時才進本機紀錄（importEvents 由呼叫端先寫好本機再帶進來）。 */
+  | { type: 'book-import-settle'; projectId: string; startedAt: number; importEvents: ImportEventRecord }
   | { type: 'set-export-events'; exportEvents: TransferEventRecord }
   | { type: 'remember-place'; projectId: string; nodeId: string; cursor: number }
   | { type: 'toggle'; projectId: string; nodeId: string }
@@ -1749,6 +1802,10 @@ export const ACTION_MARK = {
   'note-started': 'none', // 補起算時間，屬紀錄
   'import-text': 'none', // 匯入產生新稿，既有行為不標
   'set-import-events': 'none', // 匯入紀錄
+  'book-import': 'project', // WO-170：書內匯入，改了章節樹或單篇正文
+  'book-import-undo': 'project', // WO-170：復原書內匯入
+  'book-import-viewed': 'none', // WO-170：只換提示上的按鈕
+  'book-import-settle': 'project', // WO-170：事件進本機紀錄，下次存檔要把它寫進 .db
   'set-export-events': 'none', // 匯出紀錄
   'focus-project': 'none', // 切換目前開著的稿子
   'attach-file': 'none', // 把檔案接進清單
@@ -1929,6 +1986,48 @@ function reduceBase(state: SampleState, action: Action): SampleState {
         toast: TOAST_NEW_BOOK,
       };
     }
+    case 'book-import': {
+      const project = state.projects.find((item) => item.id === action.projectId);
+      if (!project) return state;
+      return {
+        ...state,
+        projects: mapProject(state.projects, action.projectId, (current) => ({
+          ...current,
+          updatedLabel: '剛剛',
+          shape: action.shape,
+          nodes: action.nodes,
+        })),
+        bookImportUndo: action.undo,
+      };
+    }
+    case 'book-import-undo': {
+      const undo = state.bookImportUndo;
+      if (!undo || undo.projectId !== action.projectId) return state;
+      const project = state.projects.find((item) => item.id === action.projectId);
+      if (!project) return { ...state, bookImportUndo: null };
+      const plan = planBookImportUndo(project, undo);
+      return {
+        ...state,
+        projects: mapProject(state.projects, action.projectId, (current) => ({
+          ...current,
+          updatedLabel: '剛剛',
+          shape: shapeAfterEdit(undo.prevShape, plan.nodes),
+          nodes: plan.nodes,
+        })),
+        bookImportUndo: null,
+        toast: plan.toast,
+      };
+    }
+    case 'book-import-viewed': {
+      const undo = state.bookImportUndo;
+      if (!undo || undo.projectId !== action.projectId || undo.viewed) return state;
+      return { ...state, bookImportUndo: { ...undo, viewed: true } };
+    }
+    case 'book-import-settle': {
+      const undo = state.bookImportUndo;
+      if (!undo || undo.projectId !== action.projectId || undo.startedAt !== action.startedAt) return state;
+      return { ...state, importEvents: action.importEvents, bookImportUndo: null };
+    }
     case 'set-import-events':
       return action.importEvents === state.importEvents ? state : { ...state, importEvents: action.importEvents };
     case 'set-export-events':
@@ -2100,6 +2199,8 @@ function reduceBase(state: SampleState, action: Action): SampleState {
         exportEvents: dropEvents(state.exportEvents),
         activeProjectId: state.activeProjectId && ids.has(state.activeProjectId) ? null : state.activeProjectId,
         formatUndo: state.formatUndo && ids.has(state.formatUndo.projectId) ? null : state.formatUndo,
+        bookImportUndo:
+          state.bookImportUndo && ids.has(state.bookImportUndo.projectId) ? null : state.bookImportUndo,
         versionRestoreUndo:
           state.versionRestoreUndo && ids.has(state.versionRestoreUndo.projectId)
             ? null
@@ -2921,6 +3022,15 @@ export interface SampleActions {
   previewImportText: (text: string, example: string) => Promise<TextImportPreview>;
   /** WO-126：確定匯入／不分章：用給定章列建稿，成功後寫 .db（WO-102）。 */
   confirmImportText: (input: { filename: string; chapters: readonly SplitChapter[] }) => Promise<TextImportOutcome>;
+  /** WO-170：書內匯入（確定匯入）。事件先留在可復原的紀錄裡，10 秒後才結算。 */
+  importIntoBook: (input: {
+    projectId: string;
+    mode: BookImportInput['mode'];
+  }) => Promise<BookImportOutcome | { kind: 'storage-failed' }>;
+  /** WO-170：復原書內匯入（整批拿掉章，或拿掉合併進去的文字）；事件不計次。 */
+  undoBookImport: (projectId: string) => boolean;
+  /** WO-170：按過「去看看」，提示只留「復原」。 */
+  viewedBookImport: (projectId: string) => void;
   /** WO-103：匯出全文（Word／TXT、全文／自選章節）。prepared 給手勢失效後再點「儲存檔案」用。 */
   exportFullText: (
     request: FullTextExportRequest,
@@ -3038,6 +3148,28 @@ export function manuscriptBookMeta(
   return { bookUuid, createdAtMs, originBookUuid };
 }
 
+/**
+ * WO-170：SampleProvider 登記的結算函式。快照在任意位置被呼叫時，用它讓畫面上的待結算匯入真的結算
+ * （寫本機紀錄、結束復原期、提示消失）；沒登記（單元測試）時只在傳進來的狀態上結算。
+ */
+let bookImportSettleHook: ((projectId: string, startedAt: number) => void) | null = null;
+
+/**
+ * WO-170：產生 .db 快照前的狀態：這份稿子待結算的匯入事件一併算進去。
+ * 快照裡有匯入的正文，就一定要有那一次匯入的事件；已經存出去的檔不能再收回，所以此後不能再「復原」。
+ */
+export function stateWithSettledImport(state: SampleState, projectId: string): SampleState {
+  const undo = state.bookImportUndo;
+  if (!undo || undo.projectId !== projectId) return state;
+  bookImportSettleHook?.(projectId, undo.startedAt);
+  return reduce(state, {
+    type: 'book-import-settle',
+    projectId,
+    startedAt: undo.startedAt,
+    importEvents: withImportEvent(state.importEvents, projectId, undo.eventId, undo.event),
+  });
+}
+
 /** WO-69：另存或暫存時要寫進檔案的內容。寫作紀錄只取這份稿子自己的。 */
 export function manuscriptSnapshotParts(
   state: SampleState,
@@ -3096,7 +3228,7 @@ export async function manuscriptBytesOn(
   base: Uint8Array | null,
 ): Promise<Uint8Array> {
   const { info, cards, logs, importEvents, exportEvents, bookMeta, trashItems, chapterVersions } =
-    manuscriptSnapshotParts(state, project);
+    manuscriptSnapshotParts(stateWithSettledImport(state, project.id), project);
   return writeBookBytes(
     base,
     info,
@@ -3115,8 +3247,10 @@ async function snapshotManuscript(
   state: SampleState,
   project: DemoProject,
   persist = true,
-  options?: { includeBookMeta?: boolean; overrideBookMeta?: BookMetaWritable; inPlace?: boolean },
+  options?: { includeBookMeta?: boolean; overrideBookMeta?: BookMetaWritable; inPlace?: boolean; keepPendingImport?: boolean },
 ): Promise<{ key: string; bytes: Uint8Array }> {
+  // WO-170：存出 .db 前，把這份稿子待結算的匯入先結算（結束復原期），正文與匯入次數一致。
+  if (!options?.keepPendingImport) state = stateWithSettledImport(state, project.id);
   const { key, info, cards, logs, importEvents, exportEvents, bookMeta, trashItems, chapterVersions } =
     manuscriptSnapshotParts(state, project, options);
   const baseMark = bookkeepingOf(project);
@@ -3740,6 +3874,269 @@ export async function commitTextImportToSpace(
   return { kind: 'imported', id, chapterId: project.nodes[0]!.id, afterState };
 }
 
+/** WO-170：書內匯入的結果。 */
+export type BookImportOutcome =
+  | { kind: 'imported'; firstChapterId: string | null; count: number; doneText: string; afterState: SampleState }
+  | { kind: 'missing' };
+
+/**
+ * WO-170：復原的規劃（純函式，reducer 與呼叫端共用）。
+ * 這次匯入的章、或接上的文字整批拿掉，不論作者之後有沒有校字；復原的匯入不算次數。
+ * 作者搬進匯入章的幕、在匯入章下新寫的幕不會被拿掉（見 planChapterUndo）。
+ */
+export function planBookImportUndo(project: DemoProject, undo: BookImportUndo): { nodes: ChapterNode[]; toast: string } {
+  if (undo.kind === 'chapters') {
+    const plan = planChapterUndo(project.nodes, undo.chapterIds, undo.sceneParents);
+    return { nodes: plan.nodes, toast: bookImportUndone(undo.count) };
+  }
+  const target = undo.mergeChapterId ? findNode(project.nodes, undo.mergeChapterId) : null;
+  if (!target) return { nodes: project.nodes, toast: BOOK_IMPORT_UNDONE_MERGE };
+  return {
+    nodes: updateNode(project.nodes, target.id, (item) => ({ ...item, content: undo.originalBody ?? '' })),
+    toast: BOOK_IMPORT_UNDONE_MERGE,
+  };
+}
+
+/** 把待結算的匯入事件寫進本機紀錄；本機寫不進去時以記憶體裡的紀錄為準。 */
+function recordBookImportEvent(state: SampleState, store: KeyValueStore | null, undo: BookImportUndo): ImportEventRecord {
+  try {
+    if (!store) throw new Error('沒有本機儲存');
+    return updateImportEvents(store, (current) => withImportEvent(current, undo.projectId, undo.eventId, undo.event));
+  } catch {
+    return withImportEvent(state.importEvents, undo.projectId, undo.eventId, undo.event);
+  }
+}
+
+/** WO-170：按「復原」。能整批拿乾淨才不計次；有留下內容就把事件記下來（次數照實）。 */
+export function undoBookImportNow(input: {
+  projectId: string;
+  getState: () => SampleState;
+  dispatch: (action: Action) => void;
+  store: KeyValueStore | null;
+}): boolean {
+  const state = input.getState();
+  const undo = state.bookImportUndo;
+  const project = state.projects.find((item) => item.id === input.projectId);
+  if (!undo || undo.projectId !== input.projectId || !project) return false;
+  input.dispatch({ type: 'book-import-undo', projectId: input.projectId });
+  return true;
+}
+
+/** 這份稿子裡有沒有哪個「前後都在」的章或幕，正文不一樣了（搬動、改名、新增、刪除都不算）。 */
+function bodyChanged(before: DemoProject | undefined, after: DemoProject | undefined): boolean {
+  if (!before || !after || before === after) return false;
+  const old = new Map<string, string>();
+  const walk = (nodes: readonly ChapterNode[], visit: (node: ChapterNode) => void) => {
+    for (const node of nodes) {
+      visit(node);
+      if (node.children) walk(node.children, visit);
+    }
+  };
+  walk(before.nodes, (node) => old.set(node.id, node.content ?? ''));
+  let changed = false;
+  walk(after.nodes, (node) => {
+    const was = old.get(node.id);
+    if (was !== undefined && was !== (node.content ?? '')) changed = true;
+  });
+  return changed;
+}
+
+/**
+ * WO-170（九方 2026-12-17 22:46 定案）：復原期內一動手改這份稿子的正文，就視為確認匯入——當場結算
+ * （保留匯入、計一次、事件進本機紀錄與之後的 .db）並收起「復原」。
+ * 不看動作種類，直接比對這份稿子改動前後各章幕的正文：打字送出（commit-text）、全書統一標點與復原
+ * （format-apply／format-undo）、放回刪除的字等，凡是真的改了既有章幕的字都算；
+ * 搬幕、新增幕、改名、切章、內容相同的提交、別本稿子的改動都不算。回傳是否結算。
+ */
+export function settleBookImportOnEdit(
+  before: SampleState,
+  input: { getState: () => SampleState; dispatch: (action: Action) => void; store: KeyValueStore | null },
+): boolean {
+  const undo = before.bookImportUndo;
+  const after = input.getState();
+  // 這個動作本身把復原期收掉（復原、結算、換下一次匯入）時，不再處理。
+  if (!undo || after.bookImportUndo !== undo) return false;
+  const find = (state: SampleState) => state.projects.find((item) => item.id === undo.projectId);
+  if (!bodyChanged(find(before), find(after))) return false;
+  return settleBookImport(input);
+}
+
+/**
+ * WO-170：復原機會結束，把這次匯入的事件寫進本機紀錄並進 state（之後存檔才會帶進 .db）。
+ * 本機寫不進去時，次數仍以記憶體裡的紀錄為準（和首頁匯入一致，.db 是主要攜帶者）。
+ * 沒有待結算的匯入或時間戳記對不上就什麼都不做。
+ */
+export function settleBookImport(input: {
+  getState: () => SampleState;
+  dispatch: (action: Action) => void;
+  store: KeyValueStore | null;
+  startedAt?: number;
+}): boolean {
+  const undo = input.getState().bookImportUndo;
+  if (!undo || (input.startedAt !== undefined && undo.startedAt !== input.startedAt)) return false;
+  const record = recordBookImportEvent(input.getState(), input.store, undo);
+  input.dispatch({ type: 'book-import-settle', projectId: undo.projectId, startedAt: undo.startedAt, importEvents: record });
+  return true;
+}
+
+/** 書內匯入的輸入（規劃、直接套用、含存檔三種用法共用）。 */
+interface BookImportInput {
+  projectId: string;
+  mode:
+    | { kind: 'chapters'; chapters: readonly SplitChapter[]; place: PlaceOption | null }
+    | { kind: 'merge'; text: string };
+  getState: () => SampleState;
+  dispatch: (action: Action) => void;
+  store: KeyValueStore | null;
+  now?: () => Date;
+  newEventId?: (projectId: string) => string;
+}
+
+/**
+ * WO-170：書內匯入的規劃（不動畫面狀態）。
+ * - chapters：把章插進 place 指的位置；place 為 null 代表空白書（目錄沒有章），章放在最上層最後面；
+ *   空白書只匯入一章維持（或回到）單篇，分成多章才變長篇。
+ * - merge：單篇把全文接在這一篇最後面，不新增章；單篇仍是單篇。
+ * 匯入的字不經打字流程（commit-text），所以不算今日字數；也不碰日日寫的資料。
+ * 匯入事件不在這裡寫，放在 bookImportUndo 裡，10 秒後才結算（見 settleBookImport）。
+ * 前一次還沒結算的匯入先結算。
+ */
+function planBookImport(
+  input: BookImportInput,
+): { kind: 'missing' } | { kind: 'planned'; action: Extract<Action, { type: 'book-import' }>; undo: BookImportUndo } {
+  if (input.getState().bookImportUndo) settleBookImport(input);
+  const state = input.getState();
+  const project = state.projects.find((item) => item.id === input.projectId);
+  if (!project) return { kind: 'missing' };
+  const at = (input.now ?? (() => new Date()))();
+  const atMs = at.getTime();
+  const dayKey = freshSchedule(state, at).open?.dayKey ?? writingDayKey(at, state.schedule.dayEndHour);
+  const eventId = (input.newEventId ?? defaultImportEventId)(project.id);
+  const base = {
+    startedAt: atMs,
+    projectId: project.id,
+    prevShape: project.shape,
+    eventId,
+    event: { dayKey, atMs },
+    viewed: false,
+  };
+
+  if (input.mode.kind === 'merge') {
+    const target = writingOrder(project.nodes).find((node) => node.type === 'file');
+    if (!target) return { kind: 'missing' };
+    const { content } = mergedContent(target.content ?? '', input.mode.text);
+    const nodes = updateNode(project.nodes, target.id, (item) => ({ ...item, content }));
+    const undo: BookImportUndo = {
+      ...base,
+      kind: 'merge',
+      count: 0,
+      doneText: BOOK_IMPORT_DONE_MERGE,
+      chapterIds: [],
+      sceneParents: {},
+      firstChapterId: null,
+      mergeChapterId: target.id,
+      originalBody: target.content ?? '',
+    };
+    return { kind: 'planned', action: { type: 'book-import', projectId: project.id, nodes, shape: project.shape, undo }, undo };
+  }
+
+  const { chapters, place } = input.mode;
+  if (chapters.length === 0) return { kind: 'missing' };
+  const taken = new Set(writingOrder(project.nodes).map((node) => node.id));
+  project.nodes.filter((node) => node.type === 'folder').forEach((node) => taken.add(node.id));
+  const ids: string[] = [];
+  let serial = 1;
+  for (let index = 0; index < chapters.length; index += 1) {
+    let id = `${project.id}-imp${atMs}-${serial}`;
+    while (taken.has(id)) {
+      serial += 1;
+      id = `${project.id}-imp${atMs}-${serial}`;
+    }
+    taken.add(id);
+    ids.push(id);
+    serial += 1;
+  }
+  const imported: ChapterNode[] = chapters.map((chapter, index) => ({
+    id: ids[index]!,
+    type: 'file',
+    title: chapter.title,
+    progress: 'Draft',
+    content: chapter.content,
+  }));
+  const inserted = insertImportedChapters(project.nodes, place ? place.place : { kind: 'top-end' }, imported);
+  if (!inserted) return { kind: 'missing' };
+  // 放進收合的卷時把那一卷展開，新章才看得到（綠色標記與「去看看」才有意義）。
+  const nodes = expandToNode(inserted, ids[0]!);
+  const shape = place ? shapeAfterEdit(project.shape, nodes) : chapters.length > 1 ? 'novel' : 'single';
+  const undo: BookImportUndo = {
+    ...base,
+    kind: 'chapters',
+    count: chapters.length,
+    doneText: bookImportDone(chapters.length, place ? place.doneLabel : null),
+    chapterIds: ids,
+    sceneParents: sceneParentsOf(project.nodes),
+    firstChapterId: ids[0] ?? null,
+  };
+  return { kind: 'planned', action: { type: 'book-import', projectId: project.id, nodes, shape, undo }, undo };
+}
+
+function bookImportOutcomeOf(undo: BookImportUndo, afterState: SampleState): Extract<BookImportOutcome, { kind: 'imported' }> {
+  return { kind: 'imported', firstChapterId: undo.firstChapterId, count: undo.count, doneText: undo.doneText, afterState };
+}
+
+/** 直接套用（不寫存）。單元測試與純資料用途；App 走 runBookImport。 */
+export function commitBookImport(input: BookImportInput): BookImportOutcome {
+  const plan = planBookImport(input);
+  if (plan.kind === 'missing') return plan;
+  input.dispatch(plan.action);
+  return bookImportOutcomeOf(plan.undo, input.getState());
+}
+
+/**
+ * WO-170 第 1 輪：確定匯入。先把匯入後的稿子寫進這個裝置的暫存並讀回核對，成功才讓畫面顯示「已匯入」；
+ * 寫不進去就什麼都不改（不顯示完成、不記次數），並盡力把暫存還原成匯入前，回 storage-failed。
+ */
+export async function runBookImport(
+  input: BookImportInput & {
+    /** 測試可替換；undefined＝用 SampleProvider 啟用的 App 空間暫存，null＝強制走舊的 localStorage 路徑。 */
+    localSpace?: LocalSpaceStash | null;
+    snapshot?: typeof snapshotManuscript;
+  },
+): Promise<BookImportOutcome | { kind: 'storage-failed' }> {
+  const plan = planBookImport(input);
+  if (plan.kind === 'missing') return plan;
+  const before = input.getState();
+  const afterState = reduce(before, plan.action);
+  const after = afterState.projects.find((item) => item.id === input.projectId)!;
+  const old = before.projects.find((item) => item.id === input.projectId)!;
+  const stash = input.localSpace === undefined ? getLocalSpaceStash() : input.localSpace;
+  const snapshot = input.snapshot ?? snapshotManuscript;
+  const localProjects = (state: SampleState) => state.projects.filter((item) => item.origin !== 'file');
+  try {
+    if (after.origin === 'file') {
+      await snapshot(afterState, after, true, { keepPendingImport: true });
+    } else if (stash) {
+      await stash.write(after, afterState);
+      if (stash.verify && !(await stash.verify(after))) throw new Error('讀回核對不符');
+    } else {
+      if (!input.store) throw new Error('沒有本機儲存');
+      saveProjects(input.store, localProjects(afterState));
+    }
+  } catch {
+    // 盡力還原成匯入前，不留未存下的章或文字；還原失敗不改變「這次沒有匯入」的結果。
+    try {
+      if (after.origin === 'file') await snapshot(before, old, true, { keepPendingImport: true });
+      else if (stash) await stash.write(old, before);
+      else if (input.store) saveProjects(input.store, localProjects(before));
+    } catch {
+      // 連還原都寫不進去時，畫面狀態仍是匯入前。
+    }
+    return { kind: 'storage-failed' };
+  }
+  input.dispatch(plan.action);
+  return bookImportOutcomeOf(plan.undo, input.getState());
+}
+
 /** WO-126：作家按「確定匯入」或「不分章」後的寫入。處理中再來一次直接回 busy，不會重複建稿。 */
 export async function runConfirmedImport(input: {
   filename: string;
@@ -4220,6 +4617,9 @@ export async function executeBackgroundAutoSave(
   if (!project || isSampleBook(project) || isBookRemoved(project.id) || isBookRemoved(project.dbKey)) {
     return 'skipped';
   }
+  // WO-170：書內匯入的 10 秒復原期內不寫回外部檔案，期間「復原」不會被背景存檔收掉；
+  // 復原期結束（結算或復原）後下一輪自動存檔再寫，檔裡的正文與匯入次數一致。
+  if (latest.bookImportUndo?.projectId === projectId) return 'skipped';
   const status = deps.getStatus(projectId);
   const live = applyUncommittedDraftToProject(project, readLiveDraftFromEditor(), isLiveDraftComposing());
   const dirtySinceFileSave = Boolean(latest.saveMeta[projectId]?.dirtySinceFileSave);
@@ -5251,7 +5651,8 @@ export async function persistProjectNow(input: {
  */
 export const appSpaceLocalStash: LocalSpaceStash = {
   async write(project, state) {
-    await snapshotManuscript(state, project, true, { includeBookMeta: true });
+    // WO-170：裝置端暫存不結算書內匯入（結算會提早結束 10 秒復原期）；10 秒到時結算會再觸發一次暫存補上事件。
+    await snapshotManuscript(state, project, true, { includeBookMeta: true, keepPendingImport: true });
   },
   verify: (project) => verifyLocalBookInSpace(project),
   async discard(projectId) {
@@ -5484,11 +5885,43 @@ export function SampleProvider({
   const stateRef = useRef(state);
   stateRef.current = state;
   // WO-135：同步推進 stateRef.current，確保還原／改動同一拍立刻按 Ctrl+S 或自動存檔時讀到最新狀態。
-  const dispatch = useCallback((action: Action) => {
-    stateRef.current = reduce(stateRef.current, action);
+  const dispatch = useCallback(function run(action: Action) {
+    const before = stateRef.current;
+    stateRef.current = reduce(before, action);
     rawDispatch(action);
+    // WO-170：復原期內一改正文就結算、收起「復原」。
+    settleBookImportOnEdit(before, { getState: () => stateRef.current, dispatch: run, store: deviceStore() });
   }, []);
   const importBusyRef = useRef(false);
+  // WO-170：書內匯入的 10 秒復原期。時間到就結算匯入事件；離開頁面時也當場結算（那時已無法再按復原）。
+  // 計時以匯入當下的時間為準，換畫面再回來不會重新倒數。
+  const bookImportStartedAt = state.bookImportUndo?.startedAt;
+  useEffect(() => {
+    if (bookImportStartedAt === undefined) return;
+    const wait = Math.max(0, bookImportStartedAt + BOOK_IMPORT_UNDO_MS - Date.now());
+    const timer = window.setTimeout(() => {
+      settleBookImport({ getState: () => stateRef.current, dispatch, store: deviceStore(), startedAt: bookImportStartedAt });
+    }, wait);
+    return () => window.clearTimeout(timer);
+  }, [bookImportStartedAt, dispatch]);
+  useEffect(() => {
+    bookImportSettleHook = (projectId, startedAt) => {
+      const current = stateRef.current.bookImportUndo;
+      if (current && current.projectId === projectId) {
+        settleBookImport({ getState: () => stateRef.current, dispatch, store: deviceStore(), startedAt });
+      }
+    };
+    return () => {
+      bookImportSettleHook = null;
+    };
+  }, [dispatch]);
+  useEffect(() => {
+    const onHide = () => {
+      settleBookImport({ getState: () => stateRef.current, dispatch, store: deviceStore() });
+    };
+    window.addEventListener('pagehide', onHide);
+    return () => window.removeEventListener('pagehide', onHide);
+  }, [dispatch]);
   const exportBusyRef = useRef(false);
   const datasetBusyRef = useRef(false);
   // WO-110：手機暫存稿（loadStoredBooks）回復完成或確定讀不到後才是 true。
@@ -5663,7 +6096,7 @@ export function SampleProvider({
       });
     }, LOCAL_STASH_DEBOUNCE_MS);
     return () => window.clearTimeout(timer);
-  }, [state.projects, state.activeProjectId, markStashResult]);
+  }, [state.projects, state.activeProjectId, state.importEvents, markStashResult]);
 
   // WO-77：暫存／另存時間與新稿子的寫作紀錄跟著留在這個裝置，重新整理後還在。
   useEffect(() => {
@@ -5814,7 +6247,7 @@ export function SampleProvider({
   }, [fileAutoStashController, markStashResult]);
 
   useEffect(() => {
-    const flush = () => {
+    const flush = (closing: boolean) => {
       // WO-116：離頁寫回也不能把已刪稿子寫回（舊狀態、編輯框殘留的草稿都要擋）。
       const latest = stateRef.current;
       const current = latest.projects.some((item) => isBookRemoved(item.id))
@@ -5881,6 +6314,8 @@ export function SampleProvider({
       void snapshotManuscript({ ...current, projects }, project, true, {
         includeBookMeta: includeBookMetaInFlush,
         inPlace: true,
+        // WO-170：只是切到別的分頁時原頁還開著，10 秒內回來仍要能按「復原」，所以不結算；真的離開頁面才結算。
+        keepPendingImport: !closing,
       })
         .then(async (result) => {
           // WO-150 返工 2：還沒登記為「已搬進 App 空間」的本機稿，讀回核對成功才升格（升格後 outline.v1 不再放它）。
@@ -5976,7 +6411,10 @@ export function SampleProvider({
           project.id,
           dispatch,
         );
-        const { key } = await snapshotManuscript(committedState, committedProject);
+        const { key } = await snapshotManuscript(committedState, committedProject, true, {
+          // WO-170：按鈕留在原頁，不結算書內匯入；更新流程（不記手動存檔）是要換版離開，才結算。
+          keepPendingImport: options.recordManualSave,
+        });
         dispatch({
           type: 'promote-stored',
           projectId: project.id,
@@ -6368,6 +6806,17 @@ export function SampleProvider({
       readImportText: (file) =>
         prepareTextImport({ readBytes: async () => new Uint8Array(await file.arrayBuffer()) }),
       previewImportText: (text, example) => previewTextImport(text, example),
+      importIntoBook: ({ projectId, mode }) =>
+        runBookImport({
+          projectId,
+          mode,
+          getState: () => stateRef.current,
+          dispatch,
+          store: deviceStore(),
+        }),
+      undoBookImport: (projectId) =>
+        undoBookImportNow({ projectId, getState: () => stateRef.current, dispatch, store: deviceStore() }),
+      viewedBookImport: (projectId) => dispatch({ type: 'book-import-viewed', projectId }),
       confirmImportText: async ({ filename, chapters }) => {
         const outcome = await runConfirmedImport({
           filename,

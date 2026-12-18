@@ -51,9 +51,32 @@ describe('WO-159 共用暫存函式', () => {
     const stashDraftBody = stashDraft.slice(0, stashDraft.indexOf('renameBook:'));
     expect(stashDraftBody).toMatch(/stashActiveProject\(\{ recordManualSave: true \}\)/);
     expect(store).toMatch(/stash:\s*\(\)\s*=>\s*stashActiveProject\(\{ recordManualSave: false \}\)/);
-    const stashCalls = store.match(/await snapshotManuscript\(committedState, committedProject\)/g) ?? [];
+    const stashCalls = store.match(/await snapshotManuscript\(committedState, committedProject[,)]/g) ?? [];
     expect(stashCalls).toHaveLength(1);
     expect(stashDraftBody).not.toMatch(/snapshotManuscript/);
+  });
+
+  it('WO-170：立刻暫存按鈕不結算書內匯入（留在原頁、10 秒內仍能復原）；更新流程要換版離開，才結算', () => {
+    expect(store).toMatch(/keepPendingImport: options\.recordManualSave/);
+  });
+
+  it('WO-170：切到別的分頁（非 closing）的離頁暫存不結算書內匯入；真的離開才結算', () => {
+    expect(store).toMatch(/keepPendingImport: !closing/);
+  });
+
+  it('WO-170：SampleProvider 的 dispatch 在改字的 commit-text 之後交給 settleBookImportOnEdit（一改正文就確認匯入）', () => {
+    expect(store).toMatch(/settleBookImportOnEdit\(before, \{ getState: \(\) => stateRef\.current, dispatch: run/);
+  });
+
+  it('WO-170：編輯框在書內匯入復原期內每次改字就立刻送出（不等停筆），EditorPane 依復原期傳入', () => {
+    const surface = read('../editor/useWritingSurface.ts');
+    expect(surface).toMatch(/if \(commitAtOnceRef\.current\) gate\.flush\(\)/);
+    expect(surface.match(/gate\.schedule\(\(\) => flush\(\)\)/g) ?? []).toHaveLength(1);
+    expect(read('../screens/EditorPane.tsx')).toMatch(/commitAtOnce: state\.bookImportUndo\?\.projectId === projectId/);
+  });
+
+  it('WO-170：書內匯入 10 秒復原期內，外部檔案背景自動存檔直接略過', () => {
+    expect(store).toMatch(/latest\.bookImportUndo\?\.projectId === projectId\) return 'skipped'/);
   });
 
   it('按鈕那條成功仍跳「已暫存」、失敗仍用 STASH_FAIL', () => {

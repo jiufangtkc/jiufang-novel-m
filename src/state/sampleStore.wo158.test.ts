@@ -51,6 +51,10 @@ const ALL_ACTION_TYPES: Record<Action['type'], true> = {
   'note-started': true,
   'import-text': true,
   'set-import-events': true,
+  'book-import': true,
+  'book-import-undo': true,
+  'book-import-viewed': true,
+  'book-import-settle': true,
   'set-export-events': true,
   'remember-place': true,
   toggle: true,
@@ -124,13 +128,16 @@ describe('WO-158 分類表：每個動作都要分類', () => {
     }
   });
 
-  it('既有分類逐一保持：改稿的 24 個帶 projectId 動作加 chapter-version-restore-evicted', () => {
+  it('既有分類逐一保持：改稿的 24 個帶 projectId 動作加 chapter-version-restore-evicted，再加 WO-170 書內匯入的三個', () => {
     const projectMarked = Object.entries(ACTION_MARK)
       .filter(([, mark]) => mark === 'project')
       .map(([type]) => type)
       .sort();
     expect(projectMarked).toEqual(
       [
+        'book-import',
+        'book-import-undo',
+        'book-import-settle',
         'set-nodes',
         'add-scene',
         'set-progress',

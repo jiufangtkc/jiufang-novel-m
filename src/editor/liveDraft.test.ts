@@ -96,12 +96,18 @@ describe('離開時立刻暫存', () => {
       addEventListener: (type: string, listener: () => void) => listeners.set(type, listener),
       removeEventListener: (type: string) => listeners.delete(type),
     };
-    bindLeaveFlush(target, doc, () => calls.push('flush'));
+    const closings: boolean[] = [];
+    bindLeaveFlush(target, doc, (closing) => {
+      calls.push('flush');
+      closings.push(closing);
+    });
     hidden = true;
     listeners.get('visibilitychange')?.();
     listeners.get('pagehide')?.();
     listeners.get('beforeunload')?.();
     expect(calls).toEqual(['flush', 'flush', 'flush']);
+    // WO-170：切到別的分頁（原頁還開著）不是離開；pagehide／beforeunload 才是
+    expect(closings).toEqual([false, true, true]);
   });
 
   it('consumeLiveExcludedWordDelta 只消費一次並歸零，flushLiveDraftNow 回報是否實際送出', () => {

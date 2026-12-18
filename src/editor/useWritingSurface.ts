@@ -27,6 +27,8 @@ interface WritingSurfaceOptions {
   onDuration: (seconds: number) => void;
   onToast: (message: string) => void;
   onUserEdit?: () => void;
+  /** WO-170：書內匯入的復原期內，改字要立刻送進狀態（不等停筆），復原鈕才會當場收起。 */
+  commitAtOnce?: boolean;
   onTrashCapture?: (payload: TrashCapturePayload) => string | null;
   onTrashUndo?: (itemId: string) => void;
   /** WO-146：自動補全後備路徑（沒有 execCommand 時）走與一般輸入相同的處理（不另呼叫 revealCaret）。 */
@@ -42,6 +44,7 @@ export function useWritingSurface({
   onDuration,
   onToast,
   onUserEdit,
+  commitAtOnce = false,
   onTrashCapture,
   onTrashUndo,
   fallbackInputRef,
@@ -53,6 +56,8 @@ export function useWritingSurface({
   const onDurationRef = useRef(onDuration);
   const onToastRef = useRef(onToast);
   const onUserEditRef = useRef(onUserEdit);
+  const commitAtOnceRef = useRef(commitAtOnce);
+  commitAtOnceRef.current = commitAtOnce;
   const onTrashCaptureRef = useRef(onTrashCapture);
   const onTrashUndoRef = useRef(onTrashUndo);
   onCommitRef.current = onCommit;
@@ -201,6 +206,12 @@ export function useWritingSurface({
       process('type');
     };
 
+    // 一般：停筆 IDLE_MS 後才送出。書內匯入復原期內：這一下輸入就送（組字中 gate 會自己擋）。
+    const scheduleFlush = () => {
+      gate.schedule(() => flush());
+      if (commitAtOnceRef.current) gate.flush();
+    };
+
     const applyPaste = (incoming: string | null) => {
       if (lock.current) return;
       lock.current = true;
@@ -222,7 +233,7 @@ export function useWritingSurface({
       process('paste');
       textarea.focus();
       reveal.request('force');
-      gate.schedule(() => flush());
+      scheduleFlush();
     };
 
     replaceRef.current = (next: string, caret: number, options?: { countForToday?: boolean }) => {
@@ -268,7 +279,7 @@ export function useWritingSurface({
       queueMicrotask(() => {
         fixSpurious();
         process('composition');
-        gate.schedule(() => flush());
+        scheduleFlush();
         reveal.request('input');
       });
     };
@@ -289,7 +300,7 @@ export function useWritingSurface({
           trashCapture.noteSelection(start, end, latest.current.length);
           onUserEditRef.current?.();
           process('type');
-          gate.schedule(() => flush());
+          scheduleFlush();
           reveal.request('force');
         },
         onCaretMoved: () => reveal.request('force'),
@@ -299,7 +310,7 @@ export function useWritingSurface({
         trashCapture.noteSelection(start, end, latest.current.length);
         onUserEditRef.current?.();
         process('type');
-        gate.schedule(() => flush());
+        scheduleFlush();
       };
     }
     const onKeyDown = (event: KeyboardEvent) => {
@@ -372,7 +383,7 @@ export function useWritingSurface({
       textarea.setRangeText('', start, end, 'end');
       onUserEditRef.current?.();
       process('type');
-      gate.schedule(() => flush());
+      scheduleFlush();
       toast(EDITOR_CUT_TOAST);
     };
     const onPaste = (event: ClipboardEvent) => {
@@ -398,7 +409,7 @@ export function useWritingSurface({
       }
       onUserEditRef.current?.();
       process();
-      gate.schedule(() => flush());
+      scheduleFlush();
       reveal.request('input');
     };
     const onPlaceCaret = () => {

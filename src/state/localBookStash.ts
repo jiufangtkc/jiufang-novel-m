@@ -44,12 +44,18 @@ export function getLocalSpaceStash(): LocalSpaceStash | null {
 
 /** 這個物件版本已成功寫進 App 空間（沒變的稿子不重寫）。 */
 const lastWritten = new Map<string, DemoProject>();
+/**
+ * 寫進去那一刻 .db 帶的匯入事件集合。匯入事件不在稿子物件裡（在 state.importEvents），
+ * 事件變了（例如書內匯入 10 秒結算）稿子物件沒變，也要重寫一次，.db 副本才不會少一筆事件。
+ */
+const lastWrittenEvents = new Map<string, unknown>();
 /** 已經跟使用者說過「暫存可能不穩」的稿子（同一本只說一次）。 */
 const fallbackNoticed = new Set<string>();
 
 /** 測試用。 */
 export function resetLocalBookStashMemory(): void {
   lastWritten.clear();
+  lastWrittenEvents.clear();
   fallbackNoticed.clear();
 }
 
@@ -133,15 +139,17 @@ export function stashLocalProjects(input: {
     }
   };
 
+  const state = input.getState();
   const candidates = locals.filter(
-    (project) => !isBuiltinSampleBook(project) && lastWritten.get(project.id) !== project,
+    (project) =>
+      !isBuiltinSampleBook(project) &&
+      (lastWritten.get(project.id) !== project ||
+        (lastWrittenEvents.has(project.id) && lastWrittenEvents.get(project.id) !== state.importEvents)),
   );
   if (candidates.length === 0) {
     report(syncOk);
     return { syncOk, done: Promise.resolve(syncOk) };
   }
-
-  const state = input.getState();
   // 這次寫入用的狀態是「現在」取的；之後才留下的離章副本不屬於它，成功後只清序號不超過這個值的副本。
   const draftSeqAtStart = currentDraftSeq();
   const done = (async (): Promise<boolean> => {
@@ -161,11 +169,13 @@ export function stashLocalProjects(input: {
             // 清不掉就留著，重開時套回相同文字不會有害。
           }
           lastWritten.set(project.id, project);
+          lastWrittenEvents.set(project.id, state.importEvents);
           markLocalSpaceStored(project.id);
           fallbackNoticed.delete(project.id);
           return { id: project.id, ok: true };
         } catch {
           lastWritten.delete(project.id);
+          lastWrittenEvents.delete(project.id);
           unmarkLocalSpaceStored(project.id);
           return { id: project.id, ok: false };
         }

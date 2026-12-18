@@ -1606,6 +1606,85 @@ html[data-layout="phone-landscape"] .write-layout:not(.has-chapter) .tree-pane:h
   animation: undo-shrink 10s linear forwards;
 }
 @keyframes undo-shrink { to { transform: scaleX(0); } }
+/* WO-170：書內匯入（沿用匯入視窗的 sheet／dialog；選項、按鈕都至少 44px 高） */
+.import-text-step { margin: 0 0 4px; font-size: 12px; }
+.import-text-file { margin: 0 0 4px; overflow-wrap: anywhere; }
+.book-import-group { margin: 12px 0 0; }
+.book-import-group-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.book-import-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  box-sizing: border-box;
+  margin: 0 0 4px;
+  padding: 8px 12px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.book-import-option.is-selected { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.book-import-option:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.book-import-option-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.book-import-option-text small { color: var(--muted); font-size: 12px; line-height: 1.4; }
+.book-import-default { flex: none; color: var(--accent); font-size: 12px; font-weight: 600; }
+.book-import-bar {
+  margin: 8px 0;
+  padding: 8px 12px;
+  border-left: 3px solid var(--accent);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.book-import-merge-sample {
+  margin: 8px 0;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 13px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.book-import-merge-sample p { margin: 0; }
+.book-import-merge-tail { color: var(--muted); }
+.book-import-merge-divider { margin: 4px 0 !important; color: var(--accent); font-size: 12px; text-align: center; }
+.book-import-merge-head { background: color-mix(in srgb, var(--accent) 12%, transparent); border-radius: 4px; }
+.import-text-actions .import-text-back-link {
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font-weight: 600;
+}
+/* 書內匯入完成提示：不在目錄區塊時（按「去看看」跳到章之後，手機目錄已收起）浮在寫作畫面下方。 */
+.book-import-float {
+  position: fixed;
+  left: 12px;
+  right: 12px;
+  bottom: calc(124px + env(safe-area-inset-bottom, 0px));
+  z-index: 30;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+.book-import-float .undo-bar { pointer-events: auto; width: 100%; max-width: 480px; margin: 0; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35); }
+.book-import-float .undo-bar span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.undo-bar .book-import-actions { display: flex; gap: 4px; flex: none; }
+
 .menu-sep { height: 1px; background: var(--border); margin: 8px 0; }
 .menu-item { display: flex; justify-content: space-between; align-items: center; width: 100%; }
 .menu-item.danger { color: var(--danger); }
@@ -1676,6 +1755,14 @@ html[data-pointer="touch"] .tree-inline-add { min-height: 44px; font-size: 14px;
 html[data-layout="phone-portrait"] .tree-inline-add,
 html[data-layout="phone-landscape"] .tree-inline-add { min-height: 44px; }
 .tree-pane.is-organizing .tree-inline-add-item { display: none; }
+/* WO-170：書內匯入入口。iPad（中等版面）不論判成滑鼠或觸控，這一列至少 44px；電腦寬版維持和「＋ 新增卷」同高。 */
+.tree-inline-add-item[data-inline-add="import"] { margin-top: 0; border-top: 0; }
+html[data-layout="medium"] .tree-inline-add-item[data-inline-add="import"] .tree-inline-add { min-height: 44px; }
+/* WO-170：這次匯入的章只用顏色標示（朗讀另補一句）。 */
+.tree-row.is-imported {
+  box-shadow: inset 3px 0 0 var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
 
 /* ---------- WO-148：大綱（卷 → 章 → 幕，章名加摘要）。沿用 tree-pane 的縮排與主題變數。 ---------- */
 .outline-pane { padding: 4px 0 24px; }

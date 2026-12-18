@@ -268,6 +268,7 @@ export function EditorPane({
     onDuration: actions.addDuration,
     onToast: (message) => actions.toast(message),
     onUserEdit: () => onUserEditRef.current?.(),
+    commitAtOnce: state.bookImportUndo?.projectId === projectId,
     onTrashCapture: (payload) => onTrashCaptureRef.current?.(payload) ?? null,
     onTrashUndo: (itemId) => onTrashUndoRef.current?.(itemId),
     fallbackInputRef: autocompleteFallbackRef,

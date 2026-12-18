@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
-import { ChevronIcon, FolderIcon, GripIcon, MoreIcon } from '../components/Icons';
+import { ChevronIcon, FilePlusIcon, FolderIcon, GripIcon, MoreIcon } from '../components/Icons';
+import { BOOK_IMPORT_ENTRY, BOOK_IMPORT_NEW_CHAPTER_ARIA } from '../copy/userFacing';
 import { StatusBadge } from '../components/StatusBadge';
 import {
   TREE_INLINE_ADD_CHAPTER,
@@ -48,6 +49,8 @@ type TreeHandlers = {
   onInlineRename: (id: string) => void;
   /** 目錄樹內的新增行回呼；沒給就不畫新增行。 */
   inlineAdd?: InlineAddHandlers;
+  /** WO-170：這次匯入的章（目錄上標綠色；朗讀補「這次匯入的章」）。 */
+  importedIds?: ReadonlySet<string>;
   /** WO-162：多選中才給；沒給就是原本的目錄。 */
   multi?: TreeMultiProps;
 };
@@ -65,6 +68,8 @@ export type InlineAddHandlers = {
   onAddVolume: () => void;
   onAddChapter: (volumeId: string) => void;
   onAddScene: (chapterId: string) => void;
+  /** WO-170：書內匯入入口；沒給就不畫。 */
+  onImportText?: () => void;
 };
 
 const INLINE_ADD_LABEL: Record<InlineAddKind, string> = {
@@ -94,6 +99,7 @@ export function ChapterTree({
   onDismissInline,
   onInlineRename,
   inlineAdd,
+  importedIds,
   multi,
   parent = null,
 }: TreeHandlers & { nodes: readonly ChapterNode[]; parent?: ChapterNode | null }) {
@@ -112,6 +118,7 @@ export function ChapterTree({
               desktop={desktop}
               draggingId={draggingId}
               drop={drop}
+              importedIds={importedIds}
               editingId={editingId}
               onToggle={onToggle}
               onMore={onMore}
@@ -147,6 +154,7 @@ export function ChapterTree({
                 onDismissInline={onDismissInline}
                 onInlineRename={onInlineRename}
                 inlineAdd={inlineAdd}
+                importedIds={importedIds}
                 multi={multi}
                 parent={node}
               />
@@ -175,6 +183,18 @@ export function ChapterTree({
           </button>
         </li>
       ) : null}
+      {/* WO-170：「＋ 匯入文字檔」放在「＋ 新增卷」底下；整理目錄時和新增卷一樣不顯示。 */}
+      {addKind === 'volume' && inlineAdd?.onImportText ? (
+        <li className="tree-inline-add-item" data-inline-add="import" style={{ '--tree-depth': depth } as CSSProperties}>
+          <button type="button" className="tree-inline-add" data-testid="tree-import-text" onClick={inlineAdd.onImportText}>
+            <span className="tree-chevron-spacer" aria-hidden="true" />
+            <span className="tree-icon type-file" aria-hidden="true">
+              <FilePlusIcon size={20} />
+            </span>
+            <span className="tree-inline-add-label">{BOOK_IMPORT_ENTRY}</span>
+          </button>
+        </li>
+      ) : null}
     </ul>
   );
 }
@@ -199,6 +219,7 @@ function TreeRow({
   onCancelRename,
   onDismissInline,
   onInlineRename,
+  importedIds,
   multi,
 }: TreeHandlers & { node: ChapterNode }) {
   const navigate = useNavigate();
@@ -314,6 +335,7 @@ function TreeRow({
         pick ? 'is-multi' : '',
         pick && !pick.selectable ? 'is-dim' : '',
         pick && pick.checked !== false ? 'is-checked' : '',
+        importedIds?.has(node.id) ? 'is-imported' : '',
       ]
         .filter(Boolean)
         .join(' ')}
@@ -416,6 +438,7 @@ function TreeRow({
           <span ref={nameRef} className={node.type === 'folder' ? 'folder-name' : 'node-name'}>
             {node.title}
           </span>
+          {importedIds?.has(node.id) ? <span className="sr-only">{BOOK_IMPORT_NEW_CHAPTER_ARIA}</span> : null}
           {pick?.badge ? <span className="tree-pick-count">{pick.badge}</span> : null}
           {pick && node.progress ? <StatusBadge code={node.progress} /> : null}
         </button>

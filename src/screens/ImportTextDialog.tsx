@@ -14,13 +14,59 @@ import {
   IMPORT_PREVIEW_ONE_CHAPTER_HINT,
   IMPORT_TEXT_WORKING,
   importPreviewFound,
+  BOOK_IMPORT_BECOMES_NOVEL,
+  BOOK_IMPORT_DEFAULT_MARK,
+  BOOK_IMPORT_EMPTY_LINE1,
+  BOOK_IMPORT_EMPTY_LINE2,
+  BOOK_IMPORT_FILE_LINE,
+  BOOK_IMPORT_HOW_HINT,
+  BOOK_IMPORT_HOW_MERGE,
+  BOOK_IMPORT_HOW_MERGE_HINT,
+  BOOK_IMPORT_HOW_SEPARATE,
+  BOOK_IMPORT_HOW_SEPARATE_HINT,
+  BOOK_IMPORT_HOW_TITLE,
+  BOOK_IMPORT_MERGE_DIVIDER,
+  BOOK_IMPORT_MERGE_HEADING,
+  BOOK_IMPORT_MERGE_NOTE,
+  BOOK_IMPORT_NEXT_EXAMPLE,
+  BOOK_IMPORT_NEXT_PREVIEW,
+  BOOK_IMPORT_PLACE_HINT,
+  BOOK_IMPORT_PLACE_TITLE,
 } from '../copy/userFacing';
+import { FolderIcon } from '../components/Icons';
+import type { PlaceGroup } from '../domain/bookImport';
 import type { TextImportPreview } from '../state/sampleStore';
 
 /** 預覽最多列出幾筆章名（含第一章）。 */
 export const IMPORT_PREVIEW_MAX_TITLES = 5;
 
-export type ImportDialogStep = 'example' | 'preview';
+/** 首頁匯入只有 example、preview；書內匯入（WO-170）多 place、how、merge 三個步驟。 */
+export type ImportDialogStep = 'example' | 'preview' | 'place' | 'how' | 'merge';
+
+/** WO-170：書內匯入才給的畫面資料與回呼；沒給就是首頁匯入原樣。 */
+export interface BookImportView {
+  /** 「第 2 步，共 4 步」。 */
+  stepLabel: string;
+  filename: string;
+  /** 空白書（目錄沒有章）：第 2 步不選位置。 */
+  blank: boolean;
+  groups: PlaceGroup[];
+  placeId: string;
+  onPlaceId: (id: string) => void;
+  how: 'merge' | 'separate';
+  onHow: (how: 'merge' | 'separate') => void;
+  /** 位置條整句（含「會插在：」）；沒有就不畫。 */
+  bar: string | null;
+  /** 「回上一步…」的字與動作。 */
+  backLabel: string;
+  onBackStep: () => void;
+  /** 單篇另外放成新的章：預覽要提醒會變成長篇。 */
+  becomesNovel: boolean;
+  /** 合併預覽：原本結尾與匯入開頭的一小段。 */
+  mergeTail: string;
+  mergeHead: string;
+  onNext: () => void;
+}
 
 /** 預覽畫面的內容（純資料，方便測試）。 */
 export function importPreviewLines(preview: TextImportPreview): {
@@ -94,6 +140,7 @@ export function ImportTextDialog({
   onConfirm,
   onNoSplit,
   onClose,
+  book,
 }: {
   placement: 'sheet' | 'center';
   step: ImportDialogStep;
@@ -107,6 +154,8 @@ export function ImportTextDialog({
   onConfirm: () => void;
   onNoSplit: () => void;
   onClose: () => void;
+  /** WO-170：書內匯入。 */
+  book?: BookImportView;
 }) {
   const composingRef = useRef(false);
   const lastCompositionEndRef = useRef<number | null>(null);
@@ -114,12 +163,14 @@ export function ImportTextDialog({
   const cancelRef = useRef<HTMLButtonElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const headingRef = useRef<HTMLParagraphElement>(null);
+  const titleRef = useRef<HTMLHeadingElement>(null);
   const locked = working === 'write';
 
   // 步驟切換後讓鍵盤焦點跟著走。
   useEffect(() => {
     if (step === 'example') inputRef.current?.focus();
-    else headingRef.current?.focus();
+    else if (step === 'preview') headingRef.current?.focus();
+    else titleRef.current?.focus();
   }, [step]);
 
   // 分批預覽時例子欄與主要按鈕會被停用，焦點改放「取消」，寫入前都能用 Escape 取消。
@@ -168,6 +219,7 @@ export function ImportTextDialog({
     event.preventDefault();
     if (composingRef.current || working !== null) return;
     if (step === 'example') onPreview();
+    else if (step === 'place' || step === 'how') book?.onNext();
     else onConfirm();
   }
 
@@ -196,9 +248,106 @@ export function ImportTextDialog({
         onSubmit={submit}
         onKeyDown={trapTab}
       >
-        <h2 id="import-text-title">{IMPORT_DIALOG_TITLE}</h2>
-        {step === 'example' ? (
+        {book ? (
+          <p className="hint import-text-step" data-testid="import-text-step">
+            {book.stepLabel}
+          </p>
+        ) : null}
+        <h2 id="import-text-title" ref={titleRef} tabIndex={-1}>
+          {book && step === 'place' ? BOOK_IMPORT_PLACE_TITLE : book && step === 'how' ? BOOK_IMPORT_HOW_TITLE : IMPORT_DIALOG_TITLE}
+        </h2>
+        {book && (step === 'place' || step === 'how') ? (
+          <p className="hint import-text-file" data-testid="import-text-file">
+            {BOOK_IMPORT_FILE_LINE(book.filename)}
+          </p>
+        ) : null}
+        {book && step === 'place' ? (
+          book.blank ? (
+            <div data-testid="book-import-blank">
+              <p className="hint">{BOOK_IMPORT_EMPTY_LINE1}</p>
+              <p className="hint">{BOOK_IMPORT_EMPTY_LINE2}</p>
+            </div>
+          ) : (
+            <>
+              <p className="hint">{BOOK_IMPORT_PLACE_HINT}</p>
+              <div role="radiogroup" aria-label={BOOK_IMPORT_PLACE_TITLE} data-testid="book-import-places">
+                {book.groups.map((group) => (
+                  <div className="book-import-group" key={group.id}>
+                    <p className="book-import-group-title" data-testid="book-import-group-title">
+                      {group.isVolume ? <FolderIcon size={14} /> : null}
+                      <span>{group.heading}</span>
+                    </p>
+                    {group.options.map((option) => (
+                      <button
+                        key={option.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={book.placeId === option.id}
+                        className={book.placeId === option.id ? 'book-import-option is-selected' : 'book-import-option'}
+                        data-testid="book-import-place"
+                        data-place-id={option.id}
+                        disabled={locked}
+                        onClick={() => book.onPlaceId(option.id)}
+                      >
+                        <span>{option.optionLabel}</span>
+                        {option.isDefault ? <span className="book-import-default">{BOOK_IMPORT_DEFAULT_MARK}</span> : null}
+                      </button>
+                    ))}
+                  </div>
+                ))}
+              </div>
+            </>
+          )
+        ) : book && step === 'how' ? (
           <>
+            <p className="hint">{BOOK_IMPORT_HOW_HINT}</p>
+            <div role="radiogroup" aria-label={BOOK_IMPORT_HOW_TITLE} data-testid="book-import-how">
+              {(['merge', 'separate'] as const).map((how) => (
+                <button
+                  key={how}
+                  type="button"
+                  role="radio"
+                  aria-checked={book.how === how}
+                  className={book.how === how ? 'book-import-option is-selected' : 'book-import-option'}
+                  data-testid={`book-import-how-${how}`}
+                  disabled={locked}
+                  onClick={() => book.onHow(how)}
+                >
+                  <span className="book-import-option-text">
+                    <span>{how === 'merge' ? BOOK_IMPORT_HOW_MERGE : BOOK_IMPORT_HOW_SEPARATE}</span>
+                    <small>{how === 'merge' ? BOOK_IMPORT_HOW_MERGE_HINT : BOOK_IMPORT_HOW_SEPARATE_HINT}</small>
+                  </span>
+                  {how === 'merge' ? <span className="book-import-default">{BOOK_IMPORT_DEFAULT_MARK}</span> : null}
+                </button>
+              ))}
+            </div>
+          </>
+        ) : book && step === 'merge' ? (
+          <div data-testid="book-import-merge">
+            {book.bar ? (
+              <p className="book-import-bar" data-testid="book-import-bar">
+                {book.bar}
+              </p>
+            ) : null}
+            <p className="import-text-summary" data-testid="book-import-merge-heading">
+              {BOOK_IMPORT_MERGE_HEADING}
+            </p>
+            <div className="book-import-merge-sample" data-testid="book-import-merge-sample">
+              {book.mergeTail ? <p className="book-import-merge-tail">{book.mergeTail}</p> : null}
+              <p className="book-import-merge-divider" data-testid="book-import-merge-divider">
+                {BOOK_IMPORT_MERGE_DIVIDER}
+              </p>
+              <p className="book-import-merge-head">{book.mergeHead}</p>
+            </div>
+            <p className="hint">{BOOK_IMPORT_MERGE_NOTE}</p>
+          </div>
+        ) : step === 'example' ? (
+          <>
+            {book?.bar ? (
+              <p className="book-import-bar" data-testid="book-import-bar">
+                {book.bar}
+              </p>
+            ) : null}
             <label className="import-text-label" htmlFor="import-text-example">
               {IMPORT_EXAMPLE_LABEL}
             </label>
@@ -260,6 +409,16 @@ export function ImportTextDialog({
                 {lines.oneChapterHint}
               </p>
             ) : null}
+            {book?.bar ? (
+              <p className="book-import-bar" data-testid="book-import-bar">
+                {book.bar}
+              </p>
+            ) : null}
+            {book?.becomesNovel ? (
+              <p className="hint" data-testid="book-import-becomes-novel">
+                {BOOK_IMPORT_BECOMES_NOVEL}
+              </p>
+            ) : null}
           </div>
         ) : null}
         {working !== null ? (
@@ -268,20 +427,29 @@ export function ImportTextDialog({
           </p>
         ) : null}
         <div className="import-text-actions">
-          {step === 'example' ? (
+          {step === 'place' || step === 'how' ? (
+            <button type="submit" className="button primary" data-testid="import-text-next" disabled={working !== null}>
+              {step === 'how' && book?.how === 'merge' ? BOOK_IMPORT_NEXT_PREVIEW : BOOK_IMPORT_NEXT_EXAMPLE}
+            </button>
+          ) : step === 'example' ? (
             <button type="submit" className="button primary" data-testid="import-text-preview-button" disabled={working !== null}>
               {IMPORT_PREVIEW_BUTTON}
             </button>
           ) : (
-            <>
-              <button type="submit" className="button primary" data-testid="import-text-confirm" disabled={locked}>
-                {IMPORT_CONFIRM_BUTTON}
-              </button>
-              <button type="button" className="button secondary" data-testid="import-text-back" disabled={locked} onClick={onBack}>
-                {IMPORT_BACK_BUTTON}
-              </button>
-            </>
+            <button type="submit" className="button primary" data-testid="import-text-confirm" disabled={locked}>
+              {IMPORT_CONFIRM_BUTTON}
+            </button>
           )}
+          {book && (step === 'example' || step === 'merge') ? (
+            <button type="button" className="button secondary" data-testid="import-text-back-step" disabled={locked} onClick={book.onBackStep}>
+              {book.backLabel}
+            </button>
+          ) : null}
+          {step === 'preview' ? (
+            <button type="button" className="button secondary" data-testid="import-text-back" disabled={locked} onClick={onBack}>
+              {IMPORT_BACK_BUTTON}
+            </button>
+          ) : null}
           {step === 'preview' ? (
             <button type="button" className="button secondary" data-testid="import-text-no-split" disabled={locked} onClick={onNoSplit}>
               {IMPORT_NO_SPLIT_BUTTON}
@@ -290,6 +458,11 @@ export function ImportTextDialog({
           <button ref={cancelRef} type="button" className="button secondary" data-testid="import-text-cancel" disabled={locked} onClick={onClose}>
             {IMPORT_CANCEL_BUTTON}
           </button>
+          {book && step === 'preview' ? (
+            <button type="button" className="button text import-text-back-link" data-testid="import-text-back-step" disabled={locked} onClick={book.onBackStep}>
+              {book.backLabel}
+            </button>
+          ) : null}
         </div>
       </form>
     </div>
