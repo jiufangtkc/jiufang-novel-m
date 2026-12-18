@@ -520,6 +520,59 @@ export const IMPORT_CANCEL_BUTTON = TREE_CANCEL;
 /** WO-126（暫定，交九方審）：預覽章名清單的朗讀標籤。 */
 export const IMPORT_PREVIEW_LIST_ARIA = '前幾章的章名';
 
+/** WO-170 書內匯入：字句一律照「字句定稿」第五節。位置、章數等動態內容由函式組。 */
+export const BOOK_IMPORT_ENTRY = '＋ 匯入文字檔';
+export const BOOK_IMPORT_FILE_LINE = (filename: string) => `文字檔：${filename}`;
+export function bookImportStepLabel(step: number, total: number): string {
+  return `第 ${step} 步，共 ${total} 步`;
+}
+export const BOOK_IMPORT_PLACE_TITLE = '插在哪裡？';
+export const BOOK_IMPORT_PLACE_HINT = '匯入的內容會變成章，放在你選的位置。';
+export const BOOK_IMPORT_GROUP_BOOK = '全書';
+export const BOOK_IMPORT_GROUP_TOP = '最上層（不放在任何卷）';
+export const BOOK_IMPORT_DEFAULT_MARK = '✓ 預設';
+export const BOOK_IMPORT_OPT_END = '放到全書最後面';
+export const BOOK_IMPORT_OPT_TOP_START = '放到最上層最前面';
+export const BOOK_IMPORT_OPT_START = '放到最前面';
+export const BOOK_IMPORT_OPT_VOLUME_START = '放到這卷最前面';
+export const BOOK_IMPORT_OPT_VOLUME_END = '放到這卷最後面';
+export const bookImportOptAfter = (title: string) => `放到『${title}』後面`;
+export const BOOK_IMPORT_NEXT_EXAMPLE = '下一步：填章名例子';
+export const BOOK_IMPORT_NEXT_PREVIEW = '下一步：看匯入預覽';
+export const BOOK_IMPORT_EMPTY_LINE1 = '這份稿子還沒有章。';
+export const BOOK_IMPORT_EMPTY_LINE2 = '匯入的內容會成為這份稿子的章。';
+export const BOOK_IMPORT_HOW_TITLE = '匯入的文字要怎麼放？';
+export const BOOK_IMPORT_HOW_HINT = '這份稿子是單篇，只有一篇文章。';
+export const BOOK_IMPORT_HOW_MERGE = '合併進同一篇';
+export const BOOK_IMPORT_HOW_MERGE_HINT = '接在這篇最後面，這份稿子仍然是單篇。';
+export const BOOK_IMPORT_HOW_SEPARATE = '另外放成新的章';
+export const BOOK_IMPORT_HOW_SEPARATE_HINT = '放在這篇後面，成為新的章。這份稿子會變成長篇，出現目錄。';
+export const bookImportAtBar = (place: string) => `會插在：${place}`;
+export const BOOK_IMPORT_MERGE_BAR = '會放在：這篇最後面（合併進同一篇）';
+export const BOOK_IMPORT_SINGLE_SEPARATE_PLACE = '這篇後面（另外放成新的章）';
+export const BOOK_IMPORT_EMPTY_BAR = '會放進：這份稿子（原本還沒有章）';
+export const BOOK_IMPORT_BECOMES_NOVEL = '匯入後這份稿子會變成長篇，目錄會列出每一章。';
+export const BOOK_IMPORT_MERGE_HEADING = '會接在原本這篇的最後面';
+export const BOOK_IMPORT_MERGE_DIVIDER = '—— 從這裡開始是匯入的文字 ——';
+export const BOOK_IMPORT_MERGE_NOTE =
+  '文字檔裡如果有章名，會照原樣留在文字裡，不會另外分成好幾章。匯入後這份稿子仍然是單篇。';
+export const BOOK_IMPORT_BACK_PLACE = '回上一步改位置';
+export const BOOK_IMPORT_BACK_HOW = '回上一步改放法';
+export const BOOK_IMPORT_BACK_PLAIN = '回上一步';
+export const BOOK_IMPORT_UNREADABLE =
+  '這個文字檔讀不出來。請換一個檔案，或把內容存成純文字檔（.txt）再試一次。';
+export const BOOK_IMPORT_UNCHANGED = '這份稿子沒有任何變動。';
+export const BOOK_IMPORT_PICK_AGAIN = '重新選檔案';
+export function bookImportDone(count: number, place: string | null): string {
+  return place ? `已匯入 ${count} 章，放在${place}` : `已匯入 ${count} 章`;
+}
+export const BOOK_IMPORT_DONE_MERGE = '已匯入，接在這篇最後面';
+export const BOOK_IMPORT_VIEW = '去看看';
+export const BOOK_IMPORT_UNDO = '復原';
+export const bookImportUndone = (count: number) => `已復原，剛才匯入的 ${count} 章已拿掉`;
+export const BOOK_IMPORT_UNDONE_MERGE = '已復原，剛才匯入的文字已拿掉';
+export const BOOK_IMPORT_NEW_CHAPTER_ARIA = '這次匯入的章';
+
 export const EXPORT_FULL_TEXT_BUTTON = '匯出全文';
 /** WO-103（暫定，交九方審，暫定第 9 條）：不做 Markdown，只承諾已開放的格式與範圍。 */
 export const EXPORT_FULL_TEXT_HINT = '把全文或自選章節匯出成一個 Word 或 TXT 檔';
@@ -571,6 +624,18 @@ export function statsImportedOnLine(dayKey: string): string | null {
   const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
   if (month < 1 || month > 12 || day < 1 || day > 31) return null;
   return `這份稿子是 ${year} 年 ${month} 月 ${day} 日從文字檔匯入的。`;
+}
+
+/**
+ * WO-170（九方 2026-12-17 定案）：匯入 2 次以上的統計頁句子，日期是「最近一次」（atMs 最大那一筆）的寫作日。
+ * 日期寫法與 statsImportedOnLine 相同；格式不對回傳 null。
+ */
+export function statsImportedManyLine(count: number, dayKey: string): string | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dayKey);
+  if (!match) return null;
+  const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
+  if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+  return `這份稿子從文字檔匯入過 ${count} 次，最近一次是 ${year} 年 ${month} 月 ${day} 日。`;
 }
 
 /** WO-120：寫作紀錄每日卡片，匯入那一天的一行。 */

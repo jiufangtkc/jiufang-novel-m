@@ -1,3 +1,4 @@
+import { statsImportedManyLine, statsImportedOnLine } from '../copy/userFacing';
 import type { KeyValueStore } from '../domain/outline';
 
 /**
@@ -271,6 +272,39 @@ export function firstImportDayKey(events: Readonly<ProjectImportEvents>): string
     }
   }
   return first ? first.dayKey : null;
+}
+
+/**
+ * WO-170：最近一筆匯入事件的寫作日。「最近」＝事件時間 atMs 最大的那一筆，回傳它儲存的 dayKey；
+ * atMs 相同時取 dayKey 字串較大者，讓結果不隨列舉順序改變。沒有事件回傳 null。
+ */
+export function lastImportDayKey(events: Readonly<ProjectImportEvents>): string | null {
+  let last: ImportEvent | null = null;
+  for (const event of Object.values(events)) {
+    if (
+      last === null ||
+      event.atMs > last.atMs ||
+      (event.atMs === last.atMs && event.dayKey > last.dayKey)
+    ) {
+      last = event;
+    }
+  }
+  return last ? last.dayKey : null;
+}
+
+/**
+ * WO-170：統計頁的匯入說明句。0 次不顯示；1 次維持 WO-120 原句（第一筆的寫作日）；
+ * 2 次以上寫次數與最近一次的寫作日。日期格式不對時整行不顯示。
+ */
+export function statsImportLineOf(events: Readonly<ProjectImportEvents>): string | null {
+  const count = countImportEvents(events);
+  if (count === 0) return null;
+  if (count === 1) {
+    const only = firstImportDayKey(events);
+    return only ? statsImportedOnLine(only) : null;
+  }
+  const last = lastImportDayKey(events);
+  return last ? statsImportedManyLine(count, last) : null;
 }
 
 export function countImportEventsOn(events: Readonly<ProjectImportEvents>, dayKey: string): number {

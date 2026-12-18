@@ -127,7 +127,8 @@ describe('WO-120 原始碼層面：入口搬到首頁、重用既有 action、�
 
   it('統計頁、紀錄頁不再顯示次數或大量刪除，但不動資料：writing_logs 欄位與附加表照舊', () => {
     const stats = read('../screens/StatsScreen.tsx');
-    expect(stats).toContain('firstImportDayKey(importEvents)');
+    // WO-170：統計頁改走 statsImportLineOf（1 次維持第一筆原句、2 次以上寫次數與最近一次、0 次不顯示）。
+    expect(stats).toContain('statsImportLineOf(importEvents)');
     expect(stats).not.toContain('STATS_IMPORT');
     expect(stats).not.toContain('stats-import-count');
     const logs = read('../screens/LogsScreen.tsx');

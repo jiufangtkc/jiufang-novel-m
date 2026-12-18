@@ -1,10 +1,10 @@
 import { Link, useParams } from 'react-router-dom';
 import { ManuscriptNotFound } from '../components/ManuscriptNotFound';
 import { CalendarIcon, ClockIcon, FlameIcon, PenIcon } from '../components/Icons';
-import { STATS_HEADING, statsImportedOnLine, VISUAL_WRITING_RECORD } from '../copy/userFacing';
+import { STATS_HEADING, VISUAL_WRITING_RECORD } from '../copy/userFacing';
 import { formatInteger } from '../domain/formatNumber';
 import { useLayout } from '../layout';
-import { countImportEventsOn, firstImportDayKey } from '../state/importEvents';
+import { countImportEventsOn, statsImportLineOf } from '../state/importEvents';
 import { displayLogRows, projectImportEventsOf, useProject, useSample } from '../state/sampleStore';
 import { LogCardItem } from './LogsScreen';
 import './importExport.css';
@@ -20,8 +20,8 @@ export function StatsScreen() {
   // WO-100：全書與每日都取同一份事件集合（檔內事件 ∪ 本機可靠對應，以事件代號去重）。
   // WO-120：只顯示第一筆匯入事件（依 atMs 判定）所儲存的寫作日；不顯示次數。匯出事件只在檔內，不在此顯示（WO-113）。
   const importEvents = projectImportEventsOf(state, project.id);
-  const firstDay = firstImportDayKey(importEvents);
-  const importedOnLine = firstDay ? statsImportedOnLine(firstDay) : null;
+  // WO-170：1 次維持原句、2 次以上改寫次數與最近一次、0 次不顯示。
+  const importedOnLine = statsImportLineOf(importEvents);
   const sortedLogs = displayLogRows(state, project.id);
 
   return (

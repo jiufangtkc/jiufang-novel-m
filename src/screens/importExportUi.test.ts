@@ -166,7 +166,7 @@ describe('WO-60／WO-120 畫面驗收測試', () => {
     expect(html).toContain('寫作統計');
   });
 
-  it('WO-120：統計頁有匯入事件時顯示完整一句；取第一筆（atMs 最早）的寫作日，與輸入順序、事件實際日期無關', () => {
+  it('WO-120／WO-170：統計頁有匯入事件時顯示完整一句；2 次以上取最近一筆（atMs 最大）的寫作日，與輸入順序、事件實際日期無關', () => {
     const base = demoFixtureState(new Date(), { withDemoStats: true });
     // 事件時間（atMs）所屬的日曆日與儲存的寫作日刻意不同：
     // early 的 UTC 日曆日是 2026-11-19、臺北是 11-20，但儲存的寫作日是 2026-11-18。
@@ -185,8 +185,10 @@ describe('WO-60／WO-120 畫面驗收測試', () => {
           mode,
           withFogImportEvents(base, events),
         );
-        expect(html).toContain('這份稿子是 2026 年 11 月 18 日從文字檔匯入的。');
-        expect(html).not.toContain('2026 年 11 月 25 日從文字檔匯入的');
+        // WO-170：2 次以上改寫次數與「最近一次」（atMs 最大那筆的儲存寫作日 11-25），與輸入順序無關。
+        expect(html).toContain('這份稿子從文字檔匯入過 2 次，最近一次是 2026 年 11 月 25 日。');
+        expect(html).not.toContain('2026 年 11 月 18 日');
+        expect(html).not.toContain('從文字檔匯入的。');
         expect(html).not.toContain('2026 年 11 月 19 日從文字檔匯入的');
         expect(html).not.toContain('2026 年 11 月 20 日從文字檔匯入的');
         // 沒有次數字樣

@@ -125,18 +125,20 @@ export function bindLeaveFlush(
     addEventListener(type: string, listener: () => void): void;
     removeEventListener(type: string, listener: () => void): void;
   },
-  flush: () => void,
+  flush: (closing: boolean) => void,
 ) {
+  // closing＝真的要離開頁面（pagehide／beforeunload）；只是切到別的分頁（visibilitychange）時原頁還開著。
   const onHide = () => {
-    if (doc.visibilityState === 'hidden') flush();
+    if (doc.visibilityState === 'hidden') flush(false);
   };
+  const onClose = () => flush(true);
   doc.addEventListener('visibilitychange', onHide);
-  target.addEventListener('pagehide', flush);
-  target.addEventListener('beforeunload', flush);
+  target.addEventListener('pagehide', onClose);
+  target.addEventListener('beforeunload', onClose);
   return () => {
     doc.removeEventListener('visibilitychange', onHide);
-    target.removeEventListener('pagehide', flush);
-    target.removeEventListener('beforeunload', flush);
+    target.removeEventListener('pagehide', onClose);
+    target.removeEventListener('beforeunload', onClose);
   };
 }
 
