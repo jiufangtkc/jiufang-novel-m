@@ -408,9 +408,48 @@ a { color: var(--accent); }
   color: var(--danger);
 }
 
-/* WO-156：首頁「或從文字檔匯入」小字連結；觸控高度至少 44px。 */
-.home-import-link {
+/* WO-156：首頁「或從文字檔匯入」小字連結；WO-169：與「安裝成 App」同一列並排，兩邊皆至少 44×44。 */
+.home-secondary-links {
   flex: 1 1 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px 8px;
+}
+
+.home-secondary-sep {
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1;
+  opacity: 0.7;
+  user-select: none;
+}
+
+.home-import-link {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 8px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 14px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.home-install-link {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
   min-height: 44px;
   padding: 0 8px;
   border: 0;
@@ -424,13 +463,25 @@ a { color: var(--accent); }
 }
 
 .home-import-link:hover,
-.home-import-link:focus-visible {
+.home-import-link:focus-visible,
+.home-install-link:hover,
+.home-install-link:focus-visible {
   color: var(--text);
 }
 
 .home-import-link[aria-busy='true'] {
   cursor: progress;
   opacity: 0.75;
+}
+
+.home-install-hint {
+  flex: 1 1 100%;
+  margin: -4px 0 0;
+  text-align: center;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted);
+  overflow-wrap: anywhere;
 }
 
 .button {
@@ -1046,6 +1097,231 @@ html[data-layout="medium"] .write-layout > .sheet-backdrop > .dialog {
 .menu-item.is-current { background: var(--accent-soft); color: var(--accent); }
 .dialog-actions { display: flex; gap: 10px; margin-top: 12px; }
 .dialog-actions .button { flex: 1; }
+
+/* WO-169：「安裝成 App」各瀏覽器教學面板 */
+.install-guide-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 360;
+  display: flex;
+  background: color-mix(in srgb, #000 50%, transparent);
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+.install-guide-backdrop[data-presentation="sheet"] {
+  align-items: flex-end;
+  justify-content: center;
+  padding: max(16px, var(--safe-top)) 0 0;
+}
+
+.install-guide-backdrop[data-presentation="dialog"] {
+  align-items: center;
+  justify-content: center;
+  padding: max(16px, var(--safe-top)) max(16px, env(safe-area-inset-right, 0px))
+    max(16px, var(--safe-bottom)) max(16px, env(safe-area-inset-left, 0px));
+}
+
+.install-guide-panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  max-height: 100%;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  color: var(--text);
+  box-sizing: border-box;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+.install-guide-panel[data-presentation="sheet"] {
+  width: min(720px, 100%);
+  border-radius: 16px 16px 0 0;
+  border-bottom: 0;
+  padding: 16px max(16px, env(safe-area-inset-right, 0px))
+    calc(16px + var(--safe-bottom)) max(16px, env(safe-area-inset-left, 0px));
+}
+
+.install-guide-panel[data-presentation="dialog"] {
+  width: min(520px, 100%);
+  border-radius: 16px;
+  padding: 20px;
+}
+
+.install-guide-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.install-guide-header h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.4;
+  color: var(--text);
+  outline: none;
+  overflow-wrap: anywhere;
+}
+
+.install-guide-close {
+  color: var(--muted);
+}
+
+.install-guide-close:hover,
+.install-guide-close:focus-visible {
+  color: var(--text);
+}
+
+.install-guide-close:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.install-guide-layout {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.install-guide-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.install-guide-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+}
+
+.install-guide-num {
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
+  margin-top: 4px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.install-guide-icon {
+  flex: 0 0 auto;
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.install-guide-step-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.install-guide-step-text {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.install-guide-step-note {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.install-guide-side {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.install-guide-reminder {
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--last-place) 55%, transparent);
+  background: color-mix(in srgb, var(--last-place) 10%, transparent);
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.install-guide-reminder-label {
+  color: var(--last-place);
+  font-weight: 700;
+}
+
+.install-guide-actions {
+  display: flex;
+}
+
+.install-guide-confirm {
+  width: 100%;
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.install-guide-confirm:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* 手機橫放有提醒框時切左右兩欄，避免 844×390、667×375 高度不足（畫面草案 07） */
+.install-guide-panel[data-landscape-split="true"] {
+  padding: 12px max(16px, env(safe-area-inset-right, 0px))
+    calc(12px + var(--safe-bottom)) max(16px, env(safe-area-inset-left, 0px));
+}
+
+.install-guide-panel[data-landscape-split="true"] .install-guide-header {
+  margin-bottom: 8px;
+}
+
+.install-guide-panel[data-landscape-split="true"] .install-guide-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+  gap: 12px;
+  align-items: stretch;
+}
+
+.install-guide-panel[data-landscape-split="true"] .install-guide-steps {
+  gap: 8px;
+}
+
+.install-guide-panel[data-landscape-split="true"] .install-guide-step {
+  padding: 8px 10px;
+}
+
+.install-guide-panel[data-landscape-split="true"] .install-guide-side {
+  justify-content: space-between;
+}
 
 .toast {
   position: absolute;
@@ -3757,4 +4033,26 @@ html[data-pointer="mouse"] .cards-subcard-button {
 }
 .about-sponsor-icon svg {
   color: currentColor;
+}
+
+/* WO-169：設定頁「關於」區「安裝成 App」列（沿用 .setting-row，高度至少 64px） */
+.about-install-row {
+  min-height: 64px;
+  font: inherit;
+  cursor: pointer;
+}
+
+.about-install-row > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.about-install-row small {
+  line-height: 1.5;
+}
+
+.about-install-row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  border-radius: 6px;
 }
