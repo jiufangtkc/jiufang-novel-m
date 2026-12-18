@@ -34,7 +34,7 @@ const MIME = {
 const STUB_SOURCE = `
 export function registerSW(options) {
   // WO-164：swapAndReload 會先問有沒有等待中的新版；這個 stub 假裝有，才會照舊呼叫 updateSW。
-  if (navigator.serviceWorker) navigator.serviceWorker.getRegistration = async () => ({ waiting: {} });
+  if (navigator.serviceWorker) navigator.serviceWorker.getRegistration = async () => ({ waiting: { postMessage() {} } });
   let last = '';
   setInterval(() => {
     const match = document.cookie.match(/(?:^|; )wo159_need=([^;]*)/);
@@ -431,6 +431,31 @@ describe('WO-159 更新提示（真實瀏覽器）', () => {
       await setFailStash(context, baseUrl, false);
       await page.locator('[data-testid="update-notice-apply"]').click();
       await page.waitForFunction(() => window.localStorage.getItem('wo159.swap-count') === '1');
+    } finally {
+      await context.close();
+    }
+  }, 90000);
+
+  it('WO-171：按「現在更新」後按鈕立刻變灰、顯示「更新中…」、不能重複觸發', async () => {
+    const context = await prepareContext(browser, baseUrl, { width: 1280, height: 800 });
+    try {
+      const { page, input } = await openWriting(context);
+      await input.click();
+      await page.keyboard.type('更新中回饋的一句。');
+      await notifyNewVersion(context, baseUrl);
+      await page.locator('[data-testid="update-notice"]').waitFor({ state: 'visible' });
+      const apply = page.locator('[data-testid="update-notice-apply"]');
+      await apply.click();
+      await page.waitForFunction(() => {
+        const el = document.querySelector('[data-testid="update-notice-apply"]');
+        return Boolean(el) && el.textContent === '更新中…' && el.disabled && el.getAttribute('aria-busy') === 'true';
+      });
+      await page.waitForFunction(
+        () => Number(getComputedStyle(document.querySelector('[data-testid="update-notice-apply"]')).opacity) < 1,
+      );
+      expect(await apply.isDisabled()).toBe(true); // disabled 的按鈕點不下去，不會重複觸發
+      await page.waitForTimeout(500);
+      expect(await swapCount(context)).toBe(1);
     } finally {
       await context.close();
     }

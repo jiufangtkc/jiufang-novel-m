@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { SWAP_FALLBACK_RELOAD_MS, swapAndReload, type SwapAndReloadEnv } from './swapAndReload';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { browserSwapAndReloadEnv, SWAP_FALLBACK_RELOAD_MS, swapAndReload, type SwapAndReloadEnv } from './swapAndReload';
 
 function makeEnv() {
   const calls: string[] = [];
@@ -118,5 +118,51 @@ describe('WO-164：現在更新換版後一定重新載入', () => {
     await flush();
     expect(firstDone).toBe(false); // 第一次嘗試已作廢
     expect(reloadCount(t.calls)).toBe(1);
+  });
+});
+
+describe('WO-171：直接對等待中的新版送 SKIP_WAITING', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  function stubServiceWorker(registration: unknown) {
+    const listeners: Array<() => void> = [];
+    vi.stubGlobal('navigator', {
+      serviceWorker: {
+        getRegistration: async () => registration,
+        addEventListener: (_type: string, listener: () => void) => listeners.push(listener),
+      },
+    });
+    return listeners;
+  }
+
+  it('有 waiting：postMessage SKIP_WAITING，再呼叫 updateSW；controllerchange 後才重載', async () => {
+    const posted: unknown[] = [];
+    const listeners = stubServiceWorker({ waiting: { postMessage: (m: unknown) => posted.push(m) } });
+    let updateSWCalls = 0;
+    const base = browserSwapAndReloadEnv(async () => {
+      updateSWCalls += 1;
+    });
+    const reloads: string[] = [];
+    const env = { ...base, reload: () => reloads.push('reload'), setTimer: () => 0 };
+    const done = swapAndReload(env);
+    await flush();
+    expect(posted).toEqual([{ type: 'SKIP_WAITING' }]);
+    expect(updateSWCalls).toBe(1);
+    expect(reloads).toEqual([]);
+    listeners.forEach((l) => l());
+    await done;
+    expect(reloads).toEqual(['reload']);
+  });
+
+  it('沒有 waiting（已被換上）：不送換版要求，直接重載一次', async () => {
+    stubServiceWorker({ waiting: null });
+    let updateSWCalls = 0;
+    const base = browserSwapAndReloadEnv(async () => {
+      updateSWCalls += 1;
+    });
+    const reloads: string[] = [];
+    await swapAndReload({ ...base, reload: () => reloads.push('reload'), setTimer: () => 0 });
+    expect(updateSWCalls).toBe(0);
+    expect(reloads).toEqual(['reload']);
   });
 });

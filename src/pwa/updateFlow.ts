@@ -14,16 +14,20 @@ export type StashOutcome = 'ok' | 'failed' | 'none';
 
 /** 等進行中存檔的上限；逾時視同存完，不無限等待。 */
 export const UPDATE_WAIT_SAVE_MS = 10_000;
+/** WO-171：按「現在更新」後暫存等太久的上限；逾時視為暫存沒成功（給提示、按鈕恢復），不讓按鈕永遠卡住。 */
+export const UPDATE_STASH_TIMEOUT_MS = 20_000;
 
 export interface UpdateFlowDeps {
   /** 與「立刻暫存稿子」同一套暫存；不跳 toast。 */
-  stash: () => Promise<StashOutcome>;
+  stash: (options: { inPlace: boolean }) => Promise<StashOutcome>;
   /** 進行中的存檔（沒有就 null）；不論成功失敗都只看「結束了沒」。 */
   inflightSave: () => Promise<unknown> | null;
   /** 真的換版（vite-plugin-pwa 的 updateSW(true)：送 SKIP_WAITING，接手後重新載入）。 */
   swap: () => Promise<void>;
   /** 按「現在更新」暫存沒成功時，讓使用者知道再按一次。 */
   onApplyStashFailed: () => void;
+  /** WO-171：暫存成功但換版丟出例外時，告訴使用者直接重新整理即可。 */
+  onApplySwapFailed: () => void;
   setTimer: (listener: () => void, ms: number) => unknown;
   clearTimer: (handle: unknown) => void;
 }
@@ -65,15 +69,29 @@ export function createUpdateFlow(getDeps: () => UpdateFlowDeps | null): UpdateFl
     listeners.forEach((listener) => listener());
   };
 
-  const runStash = async (deps: UpdateFlowDeps): Promise<boolean> => {
+  /** inPlace：只有使用者親自按「現在更新」才在原處寫；發現新版前的自動暫存照舊走背景執行緒，不卡打字。 */
+  const runStash = async (deps: UpdateFlowDeps, inPlace: boolean): Promise<boolean> => {
     ownStash = true;
     try {
-      const outcome = await deps.stash();
+      const outcome = await deps.stash({ inPlace });
       return outcome === 'ok' || outcome === 'none';
     } catch {
       return false;
     } finally {
       ownStash = false;
+    }
+  };
+
+  /** 「現在更新」專用：暫存加上逾時，逾時當成沒成功（稿子沒確認暫存，就不換版）。 */
+  const runStashWithTimeout = async (deps: UpdateFlowDeps): Promise<boolean> => {
+    let handle: unknown;
+    const timeout = new Promise<false>((resolve) => {
+      handle = deps.setTimer(() => resolve(false), UPDATE_STASH_TIMEOUT_MS);
+    });
+    try {
+      return await Promise.race([runStash(deps, true), timeout]);
+    } finally {
+      deps.clearTimer(handle);
     }
   };
 
@@ -86,7 +104,7 @@ export function createUpdateFlow(getDeps: () => UpdateFlowDeps | null): UpdateFl
     }
     trying = true;
     try {
-      const ok = await runStash(deps);
+      const ok = await runStash(deps, false);
       retryPending = !ok;
       if (ok) shown = true;
     } finally {
@@ -110,11 +128,15 @@ export function createUpdateFlow(getDeps: () => UpdateFlowDeps | null): UpdateFl
     const deps = getDeps();
     if (!deps) return;
     await waitInflightSave(deps);
-    if (!(await runStash(deps))) {
+    if (!(await runStashWithTimeout(deps))) {
       deps.onApplyStashFailed();
       return;
     }
-    await deps.swap();
+    try {
+      await deps.swap();
+    } catch {
+      deps.onApplySwapFailed();
+    }
   };
 
   return {

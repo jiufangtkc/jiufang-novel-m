@@ -64,10 +64,18 @@ export function swapAndReload(env: SwapAndReloadEnv): Promise<void> {
   });
 }
 
-export function browserSwapAndReloadEnv(requestSwap: () => Promise<void>): SwapAndReloadEnv {
+/**
+ * WO-171：直接對等待中的新版送 SKIP_WAITING（不靠 updateSW 是否有找到 waiting），
+ * 再呼叫 vite-plugin-pwa 的 updateSW(true) 當相容的第二道；接手由 controllerchange 觸發單次重載。
+ */
+export function browserSwapAndReloadEnv(updateSW: () => Promise<void>): SwapAndReloadEnv {
   const sw = typeof navigator === 'undefined' ? undefined : navigator.serviceWorker;
   return {
-    requestSwap,
+    requestSwap: async () => {
+      const registration = await sw?.getRegistration();
+      registration?.waiting?.postMessage({ type: 'SKIP_WAITING' });
+      await updateSW();
+    },
     hasWaiting: async () => {
       const registration = await sw?.getRegistration();
       return Boolean(registration?.waiting);

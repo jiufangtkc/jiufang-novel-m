@@ -7,6 +7,7 @@ import { browserHandOffEnv, handOffToReceivePage } from './receive/handOff';
 import { browserColdStartSwapEnv, swapWaitingOnColdStart } from './pwa/coldStartSwap';
 import { initInstallAppEvents } from './pwa/installApp';
 import { browserSwapAndReloadEnv, swapAndReload } from './pwa/swapAndReload';
+import { browserUpdateCheckEnv, startUpdateCheck } from './pwa/updateCheck';
 import { appUpdateFlow, setUpdateSwap } from './pwa/updateFlow';
 import { initDeviceTheme } from './layout/deviceTheme';
 import { createIndexedDbInbox } from './receive/inbox';
@@ -29,6 +30,10 @@ initInstallAppEvents();
 const updateSW = registerSW({
   immediate: true,
   onNeedRefresh: () => appUpdateFlow.notifyNeedRefresh(),
+  // WO-171：桌面安裝版常駐不重開，切回前景／網路恢復時（有冷卻）溫和檢查一次新版。
+  onRegisteredSW: (_swUrl, registration) => {
+    if (registration) startUpdateCheck(browserUpdateCheckEnv(registration));
+  },
   // 重新載入一律由我們的 swapAndReload 在使用者自己按「現在更新」時做。不傳的話，vite-plugin-pwa 會在
   // 「別的分頁換版」時讓這個分頁自己 reload，寫作中的分頁就被打斷；這裡什麼都不做，其他分頁換版後這頁留在舊畫面。
   onNeedReload: () => {},

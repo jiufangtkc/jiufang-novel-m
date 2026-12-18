@@ -849,5 +849,7 @@ export const REMOVE_FROM_DEVICE_LEFTOVERS = '稿子已刪掉，但這個裝置�
 // WO-159（暫定，待九方審）：新版待命時的更新提示。前綴「有新版本。」九方 2026-12-07 11:17 核准。
 export const UPDATE_NOTICE_TEXT = '有新版本。稿子已暫存。';
 export const UPDATE_NOTICE_APPLY = '現在更新';
+export const UPDATE_NOTICE_BUSY = '更新中…';
+export const UPDATE_NOTICE_FAILED = '更新沒有成功，請重新整理頁面再試一次。';
 export const UPDATE_NOTICE_CLOSE_LABEL = '×';
 export const UPDATE_NOTICE_CLOSE_ARIA = '關閉更新提示';
