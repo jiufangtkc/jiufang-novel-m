@@ -12,6 +12,8 @@
 .update-notice-text { flex: 1 1 auto; min-width: 6.5em; word-break: keep-all; }
 /* 三個選擇器是為了蓋過 .button.primary 的 flex: 1.15，按鈕只要剛好的寬度。 */
 .toast.update-notice .button { flex: 0 0 auto; min-width: 44px; padding: 0 12px; }
+/* WO-171：更新中按鈕變灰、不可再按，讓人看得出有在處理。 */
+.toast.update-notice .button:disabled { opacity: 0.55; cursor: progress; }
 
 @media (min-width: 1024px) {
   .toast.update-notice { left: auto; right: 24px; max-width: 420px; }

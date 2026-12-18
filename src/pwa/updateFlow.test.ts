@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createUpdateFlow, UPDATE_WAIT_SAVE_MS, type StashOutcome, type UpdateFlowDeps } from './updateFlow';
+import { createUpdateFlow, UPDATE_STASH_TIMEOUT_MS, UPDATE_WAIT_SAVE_MS, type StashOutcome, type UpdateFlowDeps } from './updateFlow';
 
 /** 可手動結束的 promise，用來驗證先後順序。 */
 function deferred<T>() {
@@ -20,6 +20,8 @@ interface Harness {
   stashQueue: Array<() => Promise<StashOutcome>>;
   inflight: { current: Promise<unknown> | null };
   timers: Array<{ listener: () => void; ms: number; cleared: boolean }>;
+  /** 每次暫存收到的 inPlace 旗標。 */
+  stashModes: boolean[];
 }
 
 function makeHarness(): Harness {
@@ -27,9 +29,11 @@ function makeHarness(): Harness {
   const stashQueue: Array<() => Promise<StashOutcome>> = [];
   const inflight: { current: Promise<unknown> | null } = { current: null };
   const timers: Harness['timers'] = [];
+  const stashModes: boolean[] = [];
   const deps: UpdateFlowDeps = {
-    stash: () => {
+    stash: (options) => {
       log.push('stash');
+      stashModes.push(options.inPlace);
       const next = stashQueue.shift();
       return next ? next() : Promise.resolve('ok');
     },
@@ -40,6 +44,9 @@ function makeHarness(): Harness {
     onApplyStashFailed: () => {
       log.push('apply-stash-failed');
     },
+    onApplySwapFailed: () => {
+      log.push('apply-swap-failed');
+    },
     setTimer: (listener, ms) => {
       const entry = { listener, ms, cleared: false };
       timers.push(entry);
@@ -49,7 +56,7 @@ function makeHarness(): Harness {
       (handle as { cleared: boolean }).cleared = true;
     },
   };
-  return { deps, log, stashQueue, inflight, timers };
+  return { deps, log, stashQueue, inflight, timers, stashModes };
 }
 
 describe('WO-159 更新提示流程：顯示條件', () => {
@@ -352,5 +359,71 @@ describe('WO-159 背景切換不會換版', () => {
     for (let i = 0; i < 3; i += 1) flow.notifySaveSucceeded();
     await flush();
     expect(h.log).not.toContain('swap');
+  });
+});
+
+describe('WO-171 更新提示流程：卡住與失敗要有回饋', () => {
+  it('按「現在更新」時暫存一直沒回：逾時後給暫存失敗提示、不換版、按鈕恢復可再按', async () => {
+    const h = makeHarness();
+    const flow = createUpdateFlow(() => h.deps);
+    flow.notifyNeedRefresh();
+    await flush();
+    h.stashQueue.push(() => new Promise<StashOutcome>(() => {})); // 永遠不回
+    const applying = flow.applyUpdate();
+    await flush();
+    expect(flow.getSnapshot().busy).toBe(true);
+    const timer = h.timers.find((t) => t.ms === UPDATE_STASH_TIMEOUT_MS);
+    expect(timer).toBeDefined();
+    timer!.listener();
+    await applying;
+    expect(h.log).toContain('apply-stash-failed');
+    expect(h.log).not.toContain('swap');
+    expect(flow.getSnapshot().busy).toBe(false);
+    expect(flow.getSnapshot().visible).toBe(true);
+  });
+
+  it('暫存及時成功：逾時計時被清掉，照常換版', async () => {
+    const h = makeHarness();
+    const flow = createUpdateFlow(() => h.deps);
+    flow.notifyNeedRefresh();
+    await flush();
+    await flow.applyUpdate();
+    expect(h.log.filter((x) => x === 'swap')).toHaveLength(1);
+    expect(h.timers.filter((t) => t.ms === UPDATE_STASH_TIMEOUT_MS).every((t) => t.cleared)).toBe(true);
+  });
+
+  it('換版丟出例外：給「請重新整理」提示、按鈕恢復，不是靜默', async () => {
+    const h = makeHarness();
+    h.deps.swap = () => Promise.reject(new Error('換版失敗（模擬）'));
+    const flow = createUpdateFlow(() => h.deps);
+    flow.notifyNeedRefresh();
+    await flush();
+    await flow.applyUpdate();
+    expect(h.log).toContain('apply-swap-failed');
+    expect(flow.getSnapshot().busy).toBe(false);
+    expect(flow.getSnapshot().visible).toBe(true);
+  });
+});
+
+describe('WO-171 第 1 輪：自動暫存走背景、按「現在更新」才原處寫', () => {
+  it('發現新版前的自動暫存 inPlace=false；使用者按「現在更新」的暫存 inPlace=true', async () => {
+    const h = makeHarness();
+    const flow = createUpdateFlow(() => h.deps);
+    flow.notifyNeedRefresh();
+    await flush();
+    expect(h.stashModes).toEqual([false]);
+    await flow.applyUpdate();
+    expect(h.stashModes).toEqual([false, true]);
+  });
+
+  it('自動暫存失敗後待重試的那次，仍是背景模式', async () => {
+    const h = makeHarness();
+    h.stashQueue.push(() => Promise.resolve('failed'));
+    const flow = createUpdateFlow(() => h.deps);
+    flow.notifyNeedRefresh();
+    await flush();
+    flow.notifySaveSucceeded();
+    await flush();
+    expect(h.stashModes).toEqual([false, false]);
   });
 });

@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import {
   UPDATE_NOTICE_APPLY,
+  UPDATE_NOTICE_BUSY,
   UPDATE_NOTICE_CLOSE_ARIA,
   UPDATE_NOTICE_CLOSE_LABEL,
   UPDATE_NOTICE_TEXT,
@@ -34,13 +35,13 @@ export function UpdateNotice() {
         type="button"
         className="button primary"
         data-testid="update-notice-apply"
-        aria-busy={flow.busy}
+        aria-busy={flow.busy ? 'true' : 'false'}
         disabled={flow.busy}
         onPointerDown={keepFocus}
         onMouseDown={keepFocus}
         onClick={() => void appUpdateFlow.applyUpdate()}
       >
-        {UPDATE_NOTICE_APPLY}
+        {flow.busy ? UPDATE_NOTICE_BUSY : UPDATE_NOTICE_APPLY}
       </button>
       <button
         type="button"

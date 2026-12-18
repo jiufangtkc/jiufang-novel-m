@@ -89,6 +89,7 @@ import {
   STASH_FAIL,
   STORED_ON_PHONE_LABEL,
   TOAST_NEW_BOOK,
+  UPDATE_NOTICE_FAILED,
 } from '../copy/userFacing';
 import {
   decodeTextBytes,
@@ -6401,7 +6402,7 @@ export function SampleProvider({
    * 避免畫面的「上次存檔」與未存提醒被自動暫存誤導。
    */
   const stashActiveProject = useCallback(
-    async (options: { recordManualSave: boolean }): Promise<StashOutcome> => {
+    async (options: { recordManualSave: boolean; inPlace?: boolean }): Promise<StashOutcome> => {
       const latestState = stateRef.current;
       const project = latestState.projects.find((item) => item.id === latestState.activeProjectId);
       if (!project) return 'none';
@@ -6414,6 +6415,9 @@ export function SampleProvider({
         const { key } = await snapshotManuscript(committedState, committedProject, true, {
           // WO-170：按鈕留在原頁，不結算書內匯入；更新流程（不記手動存檔）是要換版離開，才結算。
           keepPendingImport: options.recordManualSave,
+          // WO-171：只有使用者按「現在更新」時才在原處寫（接著就換版重載，不經可能卡 60 秒的背景執行緒）；
+          // 其餘（含發現新版前的自動暫存）一律走背景，不在打字時卡主執行緒。
+          inPlace: options.inPlace === true,
         });
         dispatch({
           type: 'promote-stored',
@@ -6438,10 +6442,11 @@ export function SampleProvider({
   useEffect(
     () =>
       bindUpdateFlowDeps({
-        stash: () => stashActiveProject({ recordManualSave: false }),
+        stash: ({ inPlace }) => stashActiveProject({ recordManualSave: false, inPlace }),
         inflightSave: () => fileSaveInflightRef.current?.promise ?? null,
         swap: swapToNewVersion,
         onApplyStashFailed: () => dispatch({ type: 'toast', message: STASH_FAIL }),
+        onApplySwapFailed: () => dispatch({ type: 'toast', message: UPDATE_NOTICE_FAILED }),
         setTimer: (listener, ms) => window.setTimeout(listener, ms),
         clearTimer: (handle) => window.clearTimeout(handle as number),
       }),

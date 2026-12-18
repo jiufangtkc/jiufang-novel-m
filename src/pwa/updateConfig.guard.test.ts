@@ -50,7 +50,7 @@ describe('WO-159 共用暫存函式', () => {
     const stashDraft = store.slice(store.indexOf('stashDraft: async () => {'));
     const stashDraftBody = stashDraft.slice(0, stashDraft.indexOf('renameBook:'));
     expect(stashDraftBody).toMatch(/stashActiveProject\(\{ recordManualSave: true \}\)/);
-    expect(store).toMatch(/stash:\s*\(\)\s*=>\s*stashActiveProject\(\{ recordManualSave: false \}\)/);
+    expect(store).toMatch(/stash:\s*\(\{ inPlace \}\)\s*=>\s*stashActiveProject\(\{ recordManualSave: false, inPlace \}\)/);
     const stashCalls = store.match(/await snapshotManuscript\(committedState, committedProject[,)]/g) ?? [];
     expect(stashCalls).toHaveLength(1);
     expect(stashDraftBody).not.toMatch(/snapshotManuscript/);
@@ -77,6 +77,12 @@ describe('WO-159 共用暫存函式', () => {
 
   it('WO-170：書內匯入 10 秒復原期內，外部檔案背景自動存檔直接略過', () => {
     expect(store).toMatch(/latest\.bookImportUndo\?\.projectId === projectId\) return 'skipped'/);
+  });
+
+  it('WO-171：只有更新流程明確要求 inPlace 才在原處寫；按鈕暫存與自動暫存都走背景', () => {
+    expect(store).toMatch(/inPlace: options\.inPlace === true/);
+    expect(store).toMatch(/stash: \(\{ inPlace \}\) => stashActiveProject\(\{ recordManualSave: false, inPlace \}\)/);
+    expect(store).not.toMatch(/inPlace: !options\.recordManualSave/);
   });
 
   it('按鈕那條成功仍跳「已暫存」、失敗仍用 STASH_FAIL', () => {
