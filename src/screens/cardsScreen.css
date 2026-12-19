@@ -470,3 +470,42 @@ html[data-layout="wide"] .cards-wide-view .card-detail-article.is-color-picker-b
   color: var(--accent);
   font-weight: 600;
 }
+
+/* WO-172：卡片清單拖曳成為子卡片 */
+.card-list.is-dragging {
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+}
+
+.card-item.is-dragging {
+  opacity: 0.45;
+}
+
+.card-item.is-drop-target {
+  border-color: var(--accent);
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+  box-shadow:
+    inset 0 0 0 999px var(--accent-soft),
+    0 0 0 2px color-mix(in srgb, var(--accent) 28%, transparent);
+}
+
+.card-drag-ghost {
+  position: fixed;
+  z-index: 980;
+  pointer-events: none;
+  transform: translate(12px, 12px);
+  max-width: 240px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--accent);
+  background-color: var(--panel);
+  color: var(--text);
+  font-size: 0.9rem;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+}
