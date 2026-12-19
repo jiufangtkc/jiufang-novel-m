@@ -855,3 +855,7 @@ export const UPDATE_NOTICE_BUSY = '更新中…';
 export const UPDATE_NOTICE_FAILED = '更新沒有成功，請重新整理頁面再試一次。';
 export const UPDATE_NOTICE_CLOSE_LABEL = '×';
 export const UPDATE_NOTICE_CLOSE_ARIA = '關閉更新提示';
+
+// WO-172：子卡片拖出來變回頂層卡片
+export const CARDS_DRAG_TOP_LEVEL_HINT = '拖到這裡變回頂層卡片';
+export const CARDS_DRAG_TOP_LEVEL_ACTIVE = '放開即可變回頂層卡片';

@@ -509,3 +509,37 @@ html[data-layout="wide"] .cards-wide-view .card-detail-article.is-color-picker-b
   text-overflow: ellipsis;
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
 }
+
+/* WO-172：拖曳子卡片時頂部浮出的「變回頂層卡片」落點區（零高度 sticky 錨點 + 絕對定位浮條，不擠動清單） */
+.card-top-drop-anchor {
+  position: sticky;
+  top: 0;
+  height: 0;
+  z-index: 20;
+  overflow: visible;
+}
+
+.card-top-drop-zone {
+  position: absolute;
+  top: 4px;
+  left: 8px;
+  right: 8px;
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 2px dashed var(--accent);
+  background-color: var(--panel);
+  color: var(--text);
+  font-weight: 600;
+  text-align: center;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3);
+}
+
+.card-top-drop-zone.is-active {
+  border-style: solid;
+  background-color: var(--accent-soft);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 30%, transparent);
+}

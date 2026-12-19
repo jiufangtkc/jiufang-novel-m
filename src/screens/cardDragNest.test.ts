@@ -4,7 +4,9 @@ import { DEFAULT_CARD_COLOR } from '../domain/cardOps';
 import {
   CARD_MOUSE_DRAG_THRESHOLD_PX,
   applyCardNestDrop,
+  IDLE_CARD_DRAG_STATE,
   canDropCardIntoParent,
+  canDropCardToTopLevel,
   hasExceededDragDistance,
   reduceCardDrag,
   type CardDragState,
@@ -36,13 +38,13 @@ describe('卡片拖曳成為子卡片（cardDragNest）', () => {
   ];
 
   it('把卡片 A 拖曳放到卡片 B 上：A 成為 B 的子卡，A 原有子孫跟著帶過去且其他分類不動', () => {
-    let state: CardDragState = { dragId: null, dropTargetId: null };
+    let state: CardDragState = IDLE_CARD_DRAG_STATE;
     state = reduceCardDrag(state, { type: 'start', cardId: 'a' }, cards).state;
     state = reduceCardDrag(state, { type: 'hover', targetId: 'b' }, cards).state;
     expect(state.dropTargetId).toBe('b');
 
     const up = reduceCardDrag(state, { type: 'pointerup' }, cards);
-    expect(up.state).toEqual({ dragId: null, dropTargetId: null });
+    expect(up.state).toEqual(IDLE_CARD_DRAG_STATE);
     expect(up.commit).toEqual({ dragId: 'a', targetParentId: 'b' });
 
     const { nextCards, moved } = applyCardNestDrop(cards, up.commit!.dragId, up.commit!.targetParentId);
@@ -61,7 +63,7 @@ describe('卡片拖曳成為子卡片（cardDragNest）', () => {
     expect(canDropCardIntoParent(cards, 'a1', 'a')).toBe(false);
     expect(canDropCardIntoParent(cards, 'a', 'missing')).toBe(false);
 
-    let state = reduceCardDrag({ dragId: null, dropTargetId: null }, { type: 'start', cardId: 'a' }, cards).state;
+    let state = reduceCardDrag(IDLE_CARD_DRAG_STATE, { type: 'start', cardId: 'a' }, cards).state;
     for (const invalidTarget of ['a', 'a1', 'a1-1', 'missing']) {
       state = reduceCardDrag(state, { type: 'hover', targetId: invalidTarget }, cards).state;
       expect(state.dropTargetId).toBeNull();
@@ -73,7 +75,7 @@ describe('卡片拖曳成為子卡片（cardDragNest）', () => {
   });
 
   it('拖出清單、按 Esc 或指標取消時乾淨還原，不會誤搬動', () => {
-    let state = reduceCardDrag({ dragId: null, dropTargetId: null }, { type: 'start', cardId: 'a' }, cards).state;
+    let state = reduceCardDrag(IDLE_CARD_DRAG_STATE, { type: 'start', cardId: 'a' }, cards).state;
     state = reduceCardDrag(state, { type: 'hover', targetId: 'b' }, cards).state;
     expect(state.dropTargetId).toBe('b');
 
@@ -82,16 +84,73 @@ describe('卡片拖曳成為子卡片（cardDragNest）', () => {
     expect(reduceCardDrag(leftList.state, { type: 'pointerup' }, cards).commit).toBeNull();
 
     const escaped = reduceCardDrag(state, { type: 'escape' }, cards);
-    expect(escaped.state).toEqual({ dragId: null, dropTargetId: null });
+    expect(escaped.state).toEqual(IDLE_CARD_DRAG_STATE);
     expect(escaped.commit).toBeNull();
 
     const cancelled = reduceCardDrag(state, { type: 'pointercancel' }, cards);
-    expect(cancelled.state).toEqual({ dragId: null, dropTargetId: null });
+    expect(cancelled.state).toEqual(IDLE_CARD_DRAG_STATE);
     expect(cancelled.commit).toBeNull();
   });
 
   it('小於門檻的移動不進入拖曳，保留單擊選卡', () => {
     expect(hasExceededDragDistance(100, 100, 103, 102, CARD_MOUSE_DRAG_THRESHOLD_PX)).toBe(false);
     expect(hasExceededDragDistance(100, 100, 106, 100, CARD_MOUSE_DRAG_THRESHOLD_PX)).toBe(true);
+  });
+
+  describe('子卡片拖出變回頂層', () => {
+    const orphan = makeCard({ id: 'orphan', parent_id: 'missing', sort_order: 5 });
+    const crossCategory = makeCard({ id: 'cross', category: 'world', parent_id: 'a', sort_order: 6 });
+    const all = [...cards, orphan, crossCategory];
+    const drag = (id: string, hover: { targetId: string | null; topLevel?: boolean }) => {
+      const started = reduceCardDrag(IDLE_CARD_DRAG_STATE, { type: 'start', cardId: id }, all).state;
+      return reduceCardDrag(started, { type: 'hover', ...hover }, all).state;
+    };
+
+    it('子卡片放進頂層落點區後放開：提交 targetParentId 為 null，且孫卡片整個子樹保留', () => {
+      const hovered = drag('a1', { targetId: null, topLevel: true });
+      expect(hovered.dropTopLevel).toBe(true);
+      expect(hovered.dropTargetId).toBeNull();
+      const up = reduceCardDrag(hovered, { type: 'pointerup' }, all);
+      expect(up.state).toEqual(IDLE_CARD_DRAG_STATE);
+      expect(up.commit).toEqual({ dragId: 'a1', targetParentId: null });
+
+      const { nextCards, moved } = applyCardNestDrop(all, 'a1', null);
+      expect(moved).toBe(true);
+      expect(nextCards.find((c) => c.id === 'a1')?.parent_id).toBeNull();
+      expect(nextCards.find((c) => c.id === 'a1-1')?.parent_id).toBe('a1');
+      expect(nextCards.find((c) => c.id === 'a')?.parent_id).toBeNull();
+    });
+
+    it('折疊中的子卡片（底下有孫卡）拖出後子樹同樣完整', () => {
+      const collapsed = all.map((c) => (c.id === 'a1' ? { ...c, is_collapsed: 1 } : c));
+      const { nextCards, moved } = applyCardNestDrop(collapsed, 'a1', null);
+      expect(moved).toBe(true);
+      expect(nextCards.find((c) => c.id === 'a1')?.parent_id).toBeNull();
+      expect(nextCards.find((c) => c.id === 'a1-1')?.parent_id).toBe('a1');
+    });
+
+    it('頂層卡與孤兒卡不可移回頂層，也不會被提交', () => {
+      for (const id of ['a', 'b', 'orphan', 'missing']) {
+        expect(canDropCardToTopLevel(all, id)).toBe(false);
+        expect(applyCardNestDrop(all, id, null).moved).toBe(false);
+        const hovered = drag(id, { targetId: null, topLevel: true });
+        expect(hovered.dropTopLevel).toBe(false);
+        expect(reduceCardDrag(hovered, { type: 'pointerup' }, all).commit).toBeNull();
+      }
+      expect(canDropCardToTopLevel(all, 'cross')).toBe(false);
+      expect(canDropCardToTopLevel(all, 'a1')).toBe(true);
+    });
+
+    it('指標離開落點區後放開不提交；Esc、pointercancel 乾淨取消', () => {
+      const hovered = drag('a1', { targetId: null, topLevel: true });
+      const left = reduceCardDrag(hovered, { type: 'hover', targetId: null, topLevel: false }, all);
+      expect(left.state.dropTopLevel).toBe(false);
+      expect(reduceCardDrag(left.state, { type: 'pointerup' }, all).commit).toBeNull();
+      for (const type of ['escape', 'pointercancel'] as const) {
+        const cancelled = reduceCardDrag(hovered, { type }, all);
+        expect(cancelled.state).toEqual(IDLE_CARD_DRAG_STATE);
+        expect(cancelled.commit).toBeNull();
+      }
+    });
   });
 });

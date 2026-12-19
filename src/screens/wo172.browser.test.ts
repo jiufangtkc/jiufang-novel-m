@@ -90,6 +90,7 @@ const SEED = [
     cards: [
       card('card-a', 'character', '【範例】林夏', null, 0),
       card('card-a1', 'character', '【範例】林夏的懷錶', 'card-a', 0),
+      card('card-a1x', 'character', '【範例】懷錶的刻字', 'card-a1', 0),
       card('card-b', 'character', '【範例】沈舟', null, 1),
       card('card-c', 'character', '【範例】顧微', null, 2),
       card('card-w1', 'world', '【範例】舊月台', null, 0),
@@ -266,6 +267,107 @@ describe('WO-172 卡片拖曳成子卡片與幕右鍵新增一幕（真實瀏覽
       await byId(page, 'card-row-card-c').waitFor({ state: 'visible' });
       await byId(page, 'card-row-card-a').waitFor({ state: 'visible' });
       expect(await byId(page, 'card-row-card-c').getAttribute('data-level')).toBe('1');
+    } finally {
+      await context.close();
+    }
+  }, 90000);
+
+  async function expectDragOutToTopLevel(
+    page: Page,
+    drag: (from: { x: number; y: number }, to: (() => Promise<{ x: number; y: number }>)) => Promise<{ finish: () => Promise<void> }>,
+  ) {
+    await byId(page, 'category-row-character').click();
+    await byId(page, 'card-row-card-a1x').waitFor({ state: 'visible' });
+    expect(await byId(page, 'card-row-card-a1').getAttribute('data-level')).toBe('1');
+    expect(await byId(page, 'card-row-card-a1x').getAttribute('data-level')).toBe('2');
+
+    const listTopBefore = (await byId(page, 'category-card-list').boundingBox())!.y;
+    const from = await centerOf(byId(page, 'card-row-card-a1'));
+    const session = await drag(from, async () => {
+      const zone = byId(page, 'card-top-drop-zone');
+      await zone.waitFor({ state: 'visible' });
+      return centerOf(zone);
+    });
+    const zone = byId(page, 'card-top-drop-zone');
+    expect(await zone.getAttribute('data-active')).toBe('true');
+    expect((await zone.textContent())?.trim()).toBe('放開即可變回頂層卡片');
+    // 浮蓋定位：清單不因落點區出現而位移
+    expect((await byId(page, 'category-card-list').boundingBox())!.y).toBe(listTopBefore);
+    await session.finish();
+
+    expect(await byId(page, 'card-top-drop-zone').count()).toBe(0);
+    expect(await byId(page, 'card-row-card-a1').getAttribute('data-level')).toBe('0');
+    expect(await byId(page, 'card-row-card-a1x').getAttribute('data-level')).toBe('1');
+    expect(await byId(page, 'card-row-card-a').getAttribute('data-level')).toBe('0');
+
+    // 重整後結果仍保留（先等過本機暫存的約 0.8 秒合併寫入時間，確保已寫進裝置）
+    await page.waitForTimeout(1500);
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    // 手機直式版面重整後可能直接停在先前選的分類卡片清單，分類列不在畫面上時不必再點
+    const categoryRow = byId(page, 'category-row-character');
+    await categoryRow.or(byId(page, 'card-row-card-a1')).first().waitFor({ state: 'visible' });
+    if (await categoryRow.isVisible()) await categoryRow.click();
+    await byId(page, 'card-row-card-a1').waitFor({ state: 'visible' });
+    expect(await byId(page, 'card-row-card-a1').getAttribute('data-level')).toBe('0');
+    expect(await byId(page, 'card-row-card-a1x').getAttribute('data-level')).toBe('1');
+  }
+
+  it('卡片清單（電腦滑鼠）：子卡片帶孫卡拖進頂部浮出落點區變回頂層；頂層卡不出現落點區；重整後保留', async () => {
+    const { context, page } = await open(WIDE, '/p/wo172-book/cards');
+    try {
+      await byId(page, 'category-row-character').click();
+      await byId(page, 'card-row-card-b').waitFor({ state: 'visible' });
+      // 頂層卡拖曳：不顯示落點區
+      const posB = await centerOf(byId(page, 'card-row-card-b'));
+      await dragMouse(page, posB, await centerOf(byId(page, 'card-row-card-c')));
+      expect(await byId(page, 'card-top-drop-zone').count()).toBe(0);
+      // 放開前先取消拖曳，避免頂層卡 B 依原本行為被放進 C 成為子卡片
+      await page.keyboard.press('Escape');
+      await page.mouse.up();
+      expect(await byId(page, 'card-row-card-b').getAttribute('data-level')).toBe('0');
+
+      // 子卡片拖出但放在落點區外：取消，不誤移
+      const posA1 = await centerOf(byId(page, 'card-row-card-a1'));
+      await dragMouse(page, posA1, { x: posA1.x + 5, y: posA1.y + 5 });
+      expect((await byId(page, 'card-top-drop-zone').textContent())?.trim()).toBe('拖到這裡變回頂層卡片');
+      await page.mouse.up();
+      expect(await byId(page, 'card-row-card-a1').getAttribute('data-level')).toBe('1');
+
+      await expectDragOutToTopLevel(page, async (from, to) => {
+        await page.mouse.move(from.x, from.y);
+        await page.mouse.down();
+        await page.mouse.move(from.x + 10, from.y, { steps: 3 });
+        const target = await to();
+        await page.mouse.move(target.x, target.y, { steps: 8 });
+        return { finish: () => page.mouse.up() };
+      });
+    } finally {
+      await context.close();
+    }
+  }, 90000);
+
+  it('卡片清單（手機長按 400ms）：子卡片帶孫卡拖進頂部浮出落點區變回頂層；重整後保留', async () => {
+    const { context, page } = await open(PORTRAIT, '/p/wo172-book/cards', true);
+    try {
+      const cdp = await context.newCDPSession(page);
+      const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', x: number, y: number) =>
+        cdp.send('Input.dispatchTouchEvent', {
+          type,
+          touchPoints: type === 'touchEnd' ? [] : [{ x, y }],
+        });
+      await expectDragOutToTopLevel(page, async (from, to) => {
+        await touch('touchStart', from.x, from.y);
+        await page.waitForTimeout(550);
+        const target = await to();
+        for (let i = 1; i <= 8; i += 1) {
+          await touch(
+            'touchMove',
+            from.x + ((target.x - from.x) * i) / 8,
+            from.y + ((target.y - from.y) * i) / 8,
+          );
+        }
+        return { finish: () => touch('touchEnd', target.x, target.y) as Promise<unknown> as Promise<void> };
+      });
     } finally {
       await context.close();
     }

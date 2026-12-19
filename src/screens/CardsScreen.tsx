@@ -20,6 +20,8 @@ import {
   CARDS_COLUMN_CONTENT,
   CARDS_EMPTY_CARD_HINT,
   CARDS_EMPTY_CATEGORY_HINT,
+  CARDS_DRAG_TOP_LEVEL_ACTIVE,
+  CARDS_DRAG_TOP_LEVEL_HINT,
   CARDS_EMPTY_IN_CATEGORY_HINT,
   CARDS_HEADING,
   cardsCountLabel,
@@ -116,7 +118,9 @@ import {
   CARD_MOUSE_DRAG_THRESHOLD_PX,
   CARD_TOUCH_LONG_PRESS_MS,
   CARD_TOUCH_SCROLL_CANCEL_PX,
+  IDLE_CARD_DRAG_STATE,
   applyCardNestDrop,
+  canDropCardToTopLevel,
   hasExceededDragDistance,
   reduceCardDrag,
   type CardDragState,
@@ -266,10 +270,10 @@ function CardsScreenBody(props: CardsScreenProps) {
   const cardIdsRef = useRef<readonly string[]>([]);
   const restoringRecordIdsRef = useRef(new Set<string>());
   // WO-172：卡片清單拖曳成為另一張卡片的子卡片
-  const [cardDrag, setCardDrag] = useState<CardDragState>({ dragId: null, dropTargetId: null });
+  const [cardDrag, setCardDrag] = useState<CardDragState>(IDLE_CARD_DRAG_STATE);
   const [dragGhost, setDragGhost] = useState<{ title: string; x: number; y: number } | null>(null);
   const cardListRef = useRef<HTMLUListElement>(null);
-  const dragStateRef = useRef<CardDragState>({ dragId: null, dropTargetId: null });
+  const dragStateRef = useRef<CardDragState>(IDLE_CARD_DRAG_STATE);
   const rawCardsRef = useRef<readonly FileCard[]>([]);
   const visibleCardsRef = useRef<readonly FileCard[]>([]);
   const collapsedIdsRef = useRef<ReadonlySet<string>>(new Set());
@@ -727,6 +731,7 @@ function CardsScreenBody(props: CardsScreenProps) {
     }
     return (
       <>
+        {renderTopLevelDropZone()}
         {quickIdeaHint}
         {deletedNotice}
         {renderCardList(rows, selectedId)}
@@ -974,6 +979,17 @@ function CardsScreenBody(props: CardsScreenProps) {
     let started = false;
     let longPressTimer: number | null = null;
 
+    const isOverTopLevelZone = (clientX: number, clientY: number): boolean => {
+      const zone = cardListRef.current
+        ?.closest('.scroll-pane')
+        ?.querySelector<HTMLElement>('[data-card-drop-top-level]');
+      if (!zone) return false;
+      const box = zone.getBoundingClientRect();
+      return (
+        clientX >= box.left && clientX <= box.right && clientY >= box.top && clientY <= box.bottom
+      );
+    };
+
     const findHitCardId = (clientX: number, clientY: number): string | null => {
       const listEl = cardListRef.current;
       if (!listEl) return null;
@@ -1002,7 +1018,9 @@ function CardsScreenBody(props: CardsScreenProps) {
       return null;
     };
 
-    const autoScrollList = (clientY: number) => {
+    const autoScrollList = (clientX: number, clientY: number) => {
+      // 指標停在頂層落點區時不往上捲，避免清單在浮條底下持續移動
+      if (isOverTopLevelZone(clientX, clientY)) return;
       const pane = cardListRef.current?.closest('.scroll-pane');
       if (!pane) return;
       const rect = pane.getBoundingClientRect();
@@ -1011,10 +1029,12 @@ function CardsScreenBody(props: CardsScreenProps) {
     };
 
     const updateHover = (clientX: number, clientY: number) => {
-      const targetId = findHitCardId(clientX, clientY);
+      // 命中偵測優先檢查頂層落點區，未命中才比對清單內各卡片
+      const topLevel = isOverTopLevelZone(clientX, clientY);
+      const targetId = topLevel ? null : findHitCardId(clientX, clientY);
       const step = reduceCardDrag(
         dragStateRef.current,
-        { type: 'hover', targetId },
+        { type: 'hover', targetId, topLevel },
         visibleCardsRef.current,
       );
       if (step.state !== dragStateRef.current) {
@@ -1059,8 +1079,8 @@ function CardsScreenBody(props: CardsScreenProps) {
     };
 
     const resetVisualDrag = () => {
-      dragStateRef.current = { dragId: null, dropTargetId: null };
-      setCardDrag({ dragId: null, dropTargetId: null });
+      dragStateRef.current = IDLE_CARD_DRAG_STATE;
+      setCardDrag(IDLE_CARD_DRAG_STATE);
       setDragGhost(null);
     };
 
@@ -1127,7 +1147,7 @@ function CardsScreenBody(props: CardsScreenProps) {
         activateDrag(moveEvent.clientX, moveEvent.clientY);
         return;
       }
-      autoScrollList(moveEvent.clientY);
+      autoScrollList(moveEvent.clientX, moveEvent.clientY);
       setDragGhost((prev) =>
         prev ? { ...prev, x: moveEvent.clientX, y: moveEvent.clientY } : null,
       );
@@ -1159,7 +1179,10 @@ function CardsScreenBody(props: CardsScreenProps) {
         );
         if (moved) {
           actions.setCards(projectId, nextCards);
-          if (collapsedIdsRef.current.has(step.commit.targetParentId)) {
+          if (
+            step.commit.targetParentId !== null &&
+            collapsedIdsRef.current.has(step.commit.targetParentId)
+          ) {
             dispatch({ type: 'TOGGLE_COLLAPSE', cardId: step.commit.targetParentId });
           }
         }
@@ -1289,6 +1312,25 @@ function CardsScreenBody(props: CardsScreenProps) {
       })}
     </ul>
   );
+
+  // 只在拖曳「子卡片」時顯示；外層為零高度的 sticky 容器，浮條以絕對定位浮蓋，不擠動清單
+  const renderTopLevelDropZone = () => {
+    if (!cardDrag.dragId || !canDropCardToTopLevel(visibleCardsRef.current, cardDrag.dragId)) {
+      return null;
+    }
+    return (
+      <div className="card-top-drop-anchor">
+        <div
+          className={cardDrag.dropTopLevel ? 'card-top-drop-zone is-active' : 'card-top-drop-zone'}
+          data-card-drop-top-level="true"
+          data-testid="card-top-drop-zone"
+          data-active={cardDrag.dropTopLevel ? 'true' : undefined}
+        >
+          {cardDrag.dropTopLevel ? CARDS_DRAG_TOP_LEVEL_ACTIVE : CARDS_DRAG_TOP_LEVEL_HINT}
+        </div>
+      </div>
+    );
+  };
 
   const renderCardDragGhost = () =>
     cardDrag.dragId && dragGhost ? (
