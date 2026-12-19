@@ -84,6 +84,9 @@ export function insertBelowAnchor(
   const location = locateNode(nodes, anchorId);
   if (!anchor || !location) return insertNode(nodes, null, nodes.length, node);
   if (anchor.type === 'scene' && location.parentId) {
+    if (node.type === 'scene') {
+      return insertNode(nodes, location.parentId, location.index + 1, node);
+    }
     const chapter = locateNode(nodes, location.parentId);
     if (!chapter) return null;
     return insertNode(nodes, chapter.parentId, chapter.index + 1, node);
@@ -95,6 +98,20 @@ export function insertBelowAnchor(
     return insertNode(nodes, anchor.id, anchor.children?.length ?? 0, node);
   }
   return insertNode(nodes, location.parentId, location.index + 1, node);
+}
+
+/** 在指定「幕」的正下方新增一幕（與該幕同層級、同父章節，順序緊接在後並確保父章節展開）。 */
+export function insertSceneBelow(
+  nodes: readonly ChapterNode[],
+  sceneId: string,
+  scene: ChapterNode,
+): ChapterNode[] | null {
+  if (scene.type !== 'scene') return null;
+  const anchor = findNode(nodes, sceneId);
+  const location = locateNode(nodes, sceneId);
+  if (!anchor || anchor.type !== 'scene' || !location?.parentId) return null;
+  const inserted = insertNode(nodes, location.parentId, location.index + 1, scene);
+  return inserted ? expandToNode(inserted, scene.id) : null;
 }
 
 export function moveBy(nodes: readonly ChapterNode[], id: string, delta: -1 | 1): ChapterNode[] | null {

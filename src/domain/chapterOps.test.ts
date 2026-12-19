@@ -6,6 +6,8 @@ import {
   canMoveBy,
   expandToNode,
   insertBelowAnchor,
+  insertSceneBelow,
+  locateNode,
   moveBy,
   moveChapterToVolume,
   moveNode,
@@ -159,6 +161,75 @@ describe('章節目錄排序與刪除', () => {
     expect(siblingOrders(loaded.tree).map((row) => row.sortOrder)).toEqual(
       siblingOrders(moved ?? []).map((row) => row.sortOrder),
     );
+    db.close();
+  });
+
+  it('WO-172：在幕的下方新增一幕，緊接在該幕後面且同層級同父章節', () => {
+    const base: ChapterNode[] = [
+      volume('v1', [
+        file('c1', '第一章', [scene('s1'), scene('s2'), scene('s3')]),
+        file('c2', '第二章'),
+      ]),
+      file('c4', '最上層章', [scene('s4')]),
+    ];
+
+    const afterFirst = insertSceneBelow(base, 's1', scene('s-after-1'));
+    expect(afterFirst?.[0]?.children?.[0]?.children?.map((n) => n.id)).toEqual([
+      's1',
+      's-after-1',
+      's2',
+      's3',
+    ]);
+    expect(locateNode(afterFirst ?? [], 's-after-1')).toEqual({ parentId: 'c1', index: 1 });
+
+    const afterLast = insertSceneBelow(base, 's3', scene('s-after-3'));
+    expect(afterLast?.[0]?.children?.[0]?.children?.map((n) => n.id)).toEqual([
+      's1',
+      's2',
+      's3',
+      's-after-3',
+    ]);
+
+    const afterTopChapterScene = insertSceneBelow(base, 's4', scene('s-after-4'));
+    expect(afterTopChapterScene?.[1]?.children?.map((n) => n.id)).toEqual(['s4', 's-after-4']);
+    expect(locateNode(afterTopChapterScene ?? [], 's-after-4')).toEqual({ parentId: 'c4', index: 1 });
+
+    const collapsedParent: ChapterNode[] = [
+      { ...file('c-closed', '收合的章', [scene('sc-1')]), expanded: false },
+    ];
+    const expandedAfterInsert = insertSceneBelow(collapsedParent, 'sc-1', scene('sc-2'));
+    expect(expandedAfterInsert?.[0]?.expanded).toBe(true);
+    expect(expandedAfterInsert?.[0]?.children?.map((n) => n.id)).toEqual(['sc-1', 'sc-2']);
+  });
+
+  it('WO-172：insertSceneBelow 只接受幕為錨點與新節點，並驗證 insertBelowAnchor 區分幕與章', () => {
+    const base = sample();
+    expect(insertSceneBelow(base, 'c1', scene('bad-anchor'))).toBeNull();
+    expect(insertSceneBelow(base, 'v1', scene('bad-folder'))).toBeNull();
+    expect(insertSceneBelow(base, 'missing', scene('missing-anchor'))).toBeNull();
+    expect(insertSceneBelow(base, 's1', file('wrong-type', '章'))).toBeNull();
+
+    const sceneBelowScene = insertBelowAnchor(base, 's1', scene('s2'));
+    expect(sceneBelowScene?.[0]?.children?.[0]?.children?.map((n) => n.id)).toEqual(['s1', 's2']);
+    const chapterBelowScene = insertBelowAnchor(base, 's1', file('c-after-1', '新章'));
+    expect(chapterBelowScene?.[0]?.children?.map((n) => n.id)).toEqual(['c1', 'c-after-1', 'c2']);
+  });
+
+  it('WO-172：在幕下方新增一幕寫回 .db 再讀出，同層幕順序與父章節一致', async () => {
+    const base: ChapterNode[] = [
+      volume('v1', [file('c1', '第一章', [scene('s1'), scene('s2')])]),
+    ];
+    const next = insertSceneBelow(base, 's1', scene('s-mid'));
+    expect(next).not.toBeNull();
+    const db = await openMemoryDb(new Uint8Array());
+    writeFileProject(db.sql, info, next ?? [], [], []);
+    const loaded = readFileProject(db.sql);
+    expect(loaded.tree[0]?.children?.[0]?.children?.map((n) => n.id)).toEqual([
+      's1',
+      's-mid',
+      's2',
+    ]);
+    expect(siblingOrders(loaded.tree)).toEqual(siblingOrders(next ?? []));
     db.close();
   });
 });

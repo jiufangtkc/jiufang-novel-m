@@ -20,6 +20,8 @@ import {
   CARDS_COLUMN_CONTENT,
   CARDS_EMPTY_CARD_HINT,
   CARDS_EMPTY_CATEGORY_HINT,
+  CARDS_DRAG_TOP_LEVEL_ACTIVE,
+  CARDS_DRAG_TOP_LEVEL_HINT,
   CARDS_EMPTY_IN_CATEGORY_HINT,
   CARDS_HEADING,
   cardsCountLabel,
@@ -112,6 +114,17 @@ import {
 } from '../state/navMemory';
 import { useCardsPlaceMemory } from '../state/useCardsPlaceMemory';
 import '../components/navMemory.css';
+import {
+  CARD_MOUSE_DRAG_THRESHOLD_PX,
+  CARD_TOUCH_LONG_PRESS_MS,
+  CARD_TOUCH_SCROLL_CANCEL_PX,
+  IDLE_CARD_DRAG_STATE,
+  applyCardNestDrop,
+  canDropCardToTopLevel,
+  hasExceededDragDistance,
+  reduceCardDrag,
+  type CardDragState,
+} from './cardDragNest';
 
 function findFirstContentNode(nodes: readonly ChapterNode[]): ChapterNode | null {
   for (const node of nodes) {
@@ -256,6 +269,23 @@ function CardsScreenBody(props: CardsScreenProps) {
   const checkedRemembered = useRef(fromProps);
   const cardIdsRef = useRef<readonly string[]>([]);
   const restoringRecordIdsRef = useRef(new Set<string>());
+  // WO-172：卡片清單拖曳成為另一張卡片的子卡片
+  const [cardDrag, setCardDrag] = useState<CardDragState>(IDLE_CARD_DRAG_STATE);
+  const [dragGhost, setDragGhost] = useState<{ title: string; x: number; y: number } | null>(null);
+  const cardListRef = useRef<HTMLUListElement>(null);
+  const dragStateRef = useRef<CardDragState>(IDLE_CARD_DRAG_STATE);
+  const rawCardsRef = useRef<readonly FileCard[]>([]);
+  const visibleCardsRef = useRef<readonly FileCard[]>([]);
+  const collapsedIdsRef = useRef<ReadonlySet<string>>(new Set());
+  const suppressClickRef = useRef(false);
+  const dragCleanupRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    dragCleanupRef.current?.();
+    return () => {
+      dragCleanupRef.current?.();
+    };
+  }, [selectedCategoryId]);
 
   // 訂閱 IndexedDB 歸檔庫之最近刪除紀錄
   useEffect(() => {
@@ -343,6 +373,9 @@ function CardsScreenBody(props: CardsScreenProps) {
       : (project.cards ?? (projectId ? getProjectCards(sampleState, projectId) : []));
   const cards = rawProjectCards.filter((c) => !deletedIds.has(c.id));
   cardIdsRef.current = cards.map((c) => c.id);
+  rawCardsRef.current = rawProjectCards;
+  visibleCardsRef.current = cards;
+  collapsedIdsRef.current = collapsedIds;
 
   const categorySettings = (() => {
     if (project?.origin === 'file' && !project.categoryOrderRaw && !project.categoriesMetaRaw) {
@@ -698,6 +731,7 @@ function CardsScreenBody(props: CardsScreenProps) {
     }
     return (
       <>
+        {renderTopLevelDropZone()}
         {quickIdeaHint}
         {deletedNotice}
         {renderCardList(rows, selectedId)}
@@ -926,14 +960,280 @@ function CardsScreenBody(props: CardsScreenProps) {
     </div>
   );
 
+  const handleCardPointerDown = (cardId: string, event: React.PointerEvent<HTMLLIElement>) => {
+    if (event.pointerType !== 'touch' && event.button !== 0) return;
+    const target = event.target;
+    if (
+      target instanceof Element &&
+      target.closest('.card-chevron-button, .quick-idea-move-button')
+    ) {
+      return;
+    }
+
+    dragCleanupRef.current?.();
+
+    const pointerId = event.pointerId;
+    const isTouch = event.pointerType === 'touch';
+    const startX = event.clientX;
+    const startY = event.clientY;
+    let started = false;
+    let longPressTimer: number | null = null;
+
+    const isOverTopLevelZone = (clientX: number, clientY: number): boolean => {
+      const zone = cardListRef.current
+        ?.closest('.scroll-pane')
+        ?.querySelector<HTMLElement>('[data-card-drop-top-level]');
+      if (!zone) return false;
+      const box = zone.getBoundingClientRect();
+      return (
+        clientX >= box.left && clientX <= box.right && clientY >= box.top && clientY <= box.bottom
+      );
+    };
+
+    const findHitCardId = (clientX: number, clientY: number): string | null => {
+      const listEl = cardListRef.current;
+      if (!listEl) return null;
+      const pane = listEl.closest('.scroll-pane');
+      const bounds = (pane ?? listEl).getBoundingClientRect();
+      if (
+        clientX < bounds.left ||
+        clientX > bounds.right ||
+        clientY < bounds.top ||
+        clientY > bounds.bottom
+      ) {
+        return null;
+      }
+      const rows = listEl.querySelectorAll<HTMLElement>('[data-card-id]');
+      for (const rowEl of rows) {
+        const box = rowEl.getBoundingClientRect();
+        if (
+          clientX >= box.left &&
+          clientX <= box.right &&
+          clientY >= box.top &&
+          clientY <= box.bottom
+        ) {
+          return rowEl.dataset.cardId ?? null;
+        }
+      }
+      return null;
+    };
+
+    const autoScrollList = (clientX: number, clientY: number) => {
+      // 指標停在頂層落點區時不往上捲，避免清單在浮條底下持續移動
+      if (isOverTopLevelZone(clientX, clientY)) return;
+      const pane = cardListRef.current?.closest('.scroll-pane');
+      if (!pane) return;
+      const rect = pane.getBoundingClientRect();
+      if (clientY < rect.top + 48) pane.scrollTop -= 14;
+      else if (clientY > rect.bottom - 48) pane.scrollTop += 14;
+    };
+
+    const updateHover = (clientX: number, clientY: number) => {
+      // 命中偵測優先檢查頂層落點區，未命中才比對清單內各卡片
+      const topLevel = isOverTopLevelZone(clientX, clientY);
+      const targetId = topLevel ? null : findHitCardId(clientX, clientY);
+      const step = reduceCardDrag(
+        dragStateRef.current,
+        { type: 'hover', targetId, topLevel },
+        visibleCardsRef.current,
+      );
+      if (step.state !== dragStateRef.current) {
+        dragStateRef.current = step.state;
+        setCardDrag(step.state);
+      }
+    };
+
+    const activateDrag = (x: number, y: number) => {
+      if (started) return;
+      started = true;
+      suppressClickRef.current = true;
+      const step = reduceCardDrag(
+        dragStateRef.current,
+        { type: 'start', cardId },
+        visibleCardsRef.current,
+      );
+      dragStateRef.current = step.state;
+      setCardDrag(step.state);
+      const dragged = visibleCardsRef.current.find((c) => c.id === cardId);
+      setDragGhost({ title: displayCardTitle(dragged?.title), x, y });
+      updateHover(x, y);
+    };
+
+    const cleanup = () => {
+      if (longPressTimer !== null) {
+        window.clearTimeout(longPressTimer);
+        longPressTimer = null;
+      }
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerCancel);
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('blur', onWindowBlur);
+      if (isTouch) {
+        window.removeEventListener('touchmove', onTouchMove);
+        window.removeEventListener('contextmenu', onContextMenu, true);
+      }
+      if (dragCleanupRef.current === cancelAndCleanup) {
+        dragCleanupRef.current = null;
+      }
+    };
+
+    const resetVisualDrag = () => {
+      dragStateRef.current = IDLE_CARD_DRAG_STATE;
+      setCardDrag(IDLE_CARD_DRAG_STATE);
+      setDragGhost(null);
+    };
+
+    const cancelSession = (reason: 'pointercancel' | 'escape', clearSuppress = true) => {
+      if (started) {
+        const step = reduceCardDrag(
+          dragStateRef.current,
+          { type: reason },
+          visibleCardsRef.current,
+        );
+        dragStateRef.current = step.state;
+      }
+      cleanup();
+      resetVisualDrag();
+      if (clearSuppress) {
+        window.setTimeout(() => {
+          suppressClickRef.current = false;
+        }, 0);
+      } else {
+        suppressClickRef.current = false;
+      }
+    };
+
+    const cancelAndCleanup = () => {
+      cancelSession('pointercancel', false);
+    };
+
+    const onTouchMove = (touchEvent: TouchEvent) => {
+      if (started) touchEvent.preventDefault();
+    };
+
+    const onContextMenu = (menuEvent: MouseEvent) => {
+      if (started) menuEvent.preventDefault();
+    };
+
+    const onPointerMove = (moveEvent: PointerEvent) => {
+      if (moveEvent.pointerId !== pointerId) return;
+      if (!started) {
+        if (isTouch) {
+          if (
+            hasExceededDragDistance(
+              startX,
+              startY,
+              moveEvent.clientX,
+              moveEvent.clientY,
+              CARD_TOUCH_SCROLL_CANCEL_PX,
+            )
+          ) {
+            cancelSession('pointercancel', false);
+          }
+          return;
+        }
+        if (
+          !hasExceededDragDistance(
+            startX,
+            startY,
+            moveEvent.clientX,
+            moveEvent.clientY,
+            CARD_MOUSE_DRAG_THRESHOLD_PX,
+          )
+        ) {
+          return;
+        }
+        activateDrag(moveEvent.clientX, moveEvent.clientY);
+        return;
+      }
+      autoScrollList(moveEvent.clientX, moveEvent.clientY);
+      setDragGhost((prev) =>
+        prev ? { ...prev, x: moveEvent.clientX, y: moveEvent.clientY } : null,
+      );
+      updateHover(moveEvent.clientX, moveEvent.clientY);
+    };
+
+    const onPointerUp = (upEvent: PointerEvent) => {
+      if (upEvent.pointerId !== pointerId) return;
+      if (!started) {
+        cleanup();
+        return;
+      }
+      const step = reduceCardDrag(
+        dragStateRef.current,
+        { type: 'pointerup' },
+        visibleCardsRef.current,
+      );
+      cleanup();
+      resetVisualDrag();
+      window.setTimeout(() => {
+        suppressClickRef.current = false;
+      }, 0);
+
+      if (step.commit && projectId) {
+        const { nextCards, moved } = applyCardNestDrop(
+          rawCardsRef.current,
+          step.commit.dragId,
+          step.commit.targetParentId,
+        );
+        if (moved) {
+          actions.setCards(projectId, nextCards);
+          if (
+            step.commit.targetParentId !== null &&
+            collapsedIdsRef.current.has(step.commit.targetParentId)
+          ) {
+            dispatch({ type: 'TOGGLE_COLLAPSE', cardId: step.commit.targetParentId });
+          }
+        }
+      }
+    };
+
+    const onPointerCancel = (cancelEvent: PointerEvent) => {
+      if (cancelEvent.pointerId !== pointerId) return;
+      cancelSession('pointercancel');
+    };
+
+    const onKeyDown = (keyEvent: KeyboardEvent) => {
+      if (keyEvent.key === 'Escape') {
+        cancelSession('escape');
+      }
+    };
+
+    const onWindowBlur = () => {
+      cancelSession('pointercancel');
+    };
+
+    dragCleanupRef.current = cancelAndCleanup;
+    if (isTouch) {
+      longPressTimer = window.setTimeout(() => {
+        longPressTimer = null;
+        activateDrag(startX, startY);
+      }, CARD_TOUCH_LONG_PRESS_MS);
+      window.addEventListener('touchmove', onTouchMove, { passive: false });
+      window.addEventListener('contextmenu', onContextMenu, true);
+    }
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerCancel);
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('blur', onWindowBlur);
+  };
+
   // 輔助渲染：卡片清單
   const renderCardList = (rows: readonly VisibleCardRow[], selectedId: string | null) => (
-    <ul className="card-list" data-testid="category-card-list">
+    <ul
+      ref={cardListRef}
+      className={cardDrag.dragId ? 'card-list is-dragging' : 'card-list'}
+      data-testid="category-card-list"
+    >
       {rows.map((row) => {
         const visual = cardVisualStyles(row.card.color);
         const indentPx = Math.min(row.level, 2) * 16;
         const summary = cardContentPreviewPlainText(row.card.content);
         const isSelected = selectedId === row.card.id;
+        const isDragging = cardDrag.dragId === row.card.id;
+        const isDropTarget = cardDrag.dropTargetId === row.card.id;
 
         const inlineStyle: React.CSSProperties = {
           marginLeft: `${indentPx}px`,
@@ -949,10 +1249,21 @@ function CardsScreenBody(props: CardsScreenProps) {
         return (
           <li
             key={row.card.id}
-            className={isSelected ? 'card-item is-active' : 'card-item'}
+            className={[
+              'card-item',
+              isSelected ? 'is-active' : '',
+              isDragging ? 'is-dragging' : '',
+              isDropTarget ? 'is-drop-target' : '',
+            ]
+              .filter(Boolean)
+              .join(' ')}
             style={inlineStyle}
             data-testid={`card-row-${row.card.id}`}
+            data-card-id={row.card.id}
             data-level={row.level}
+            data-dragging={isDragging ? 'true' : undefined}
+            data-drop-target={isDropTarget ? 'true' : undefined}
+            onPointerDown={(e) => handleCardPointerDown(row.card.id, e)}
           >
             {row.hasChildren && (
               <button
@@ -972,7 +1283,13 @@ function CardsScreenBody(props: CardsScreenProps) {
             <button
               type="button"
               className="card-item-button"
-              onClick={() => handleSelectCard(row.card.id)}
+              onClick={() => {
+                if (suppressClickRef.current) {
+                  suppressClickRef.current = false;
+                  return;
+                }
+                handleSelectCard(row.card.id);
+              }}
               aria-label={cardDetailAria(row.card.title)}
               aria-current={isSelected ? 'true' : undefined}
               data-testid={`card-select-${row.card.id}`}
@@ -995,6 +1312,37 @@ function CardsScreenBody(props: CardsScreenProps) {
       })}
     </ul>
   );
+
+  // 只在拖曳「子卡片」時顯示；外層為零高度的 sticky 容器，浮條以絕對定位浮蓋，不擠動清單
+  const renderTopLevelDropZone = () => {
+    if (!cardDrag.dragId || !canDropCardToTopLevel(visibleCardsRef.current, cardDrag.dragId)) {
+      return null;
+    }
+    return (
+      <div className="card-top-drop-anchor">
+        <div
+          className={cardDrag.dropTopLevel ? 'card-top-drop-zone is-active' : 'card-top-drop-zone'}
+          data-card-drop-top-level="true"
+          data-testid="card-top-drop-zone"
+          data-active={cardDrag.dropTopLevel ? 'true' : undefined}
+        >
+          {cardDrag.dropTopLevel ? CARDS_DRAG_TOP_LEVEL_ACTIVE : CARDS_DRAG_TOP_LEVEL_HINT}
+        </div>
+      </div>
+    );
+  };
+
+  const renderCardDragGhost = () =>
+    cardDrag.dragId && dragGhost ? (
+      <div
+        className="card-drag-ghost"
+        data-testid="card-drag-ghost"
+        aria-hidden="true"
+        style={{ left: `${dragGhost.x}px`, top: `${dragGhost.y}px` }}
+      >
+        {dragGhost.title}
+      </div>
+    ) : null;
 
   const timelineChapters = extractTimelineChapters(project.nodes);
 
@@ -1399,6 +1747,7 @@ function CardsScreenBody(props: CardsScreenProps) {
         {renderDeleteConfirmDialog()}
         {renderRecoverOverlay()}
         {renderUndoToast()}
+        {renderCardDragGhost()}
       </div>
     );
   }
@@ -1496,6 +1845,7 @@ function CardsScreenBody(props: CardsScreenProps) {
         {renderDeleteConfirmDialog()}
         {renderRecoverOverlay()}
         {renderUndoToast()}
+        {renderCardDragGhost()}
       </div>
     );
   }
@@ -1658,6 +2008,7 @@ function CardsScreenBody(props: CardsScreenProps) {
         {renderDeleteConfirmDialog()}
         {renderRecoverOverlay()}
         {renderUndoToast()}
+        {renderCardDragGhost()}
       </div>
     );
   }
@@ -1763,6 +2114,7 @@ function CardsScreenBody(props: CardsScreenProps) {
         {renderDeleteConfirmDialog()}
         {renderRecoverOverlay()}
         {renderUndoToast()}
+        {renderCardDragGhost()}
       </div>
     );
   }

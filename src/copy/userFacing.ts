@@ -72,6 +72,7 @@ export const TREE_ADD_CHAPTER = '新增章';
 export const TREE_ADD_VOLUME = '在下方新增一卷';
 export const TREE_ADD_CHAPTER_BELOW = '在下方新增一章';
 export const TREE_ADD_SCENE = '在這章裡新增幕';
+export const TREE_ADD_SCENE_BELOW = '在下方新增一幕';
 export const TREE_INLINE_ADD_VOLUME = '＋ 新增卷';
 export const TREE_INLINE_ADD_CHAPTER = '＋ 在這卷新增章';
 export const TREE_INLINE_ADD_SCENE = '＋ 在這章新增幕';
@@ -81,6 +82,7 @@ export const NEW_NOVEL_CHAPTER_TITLE = '第一章　';
 export const NEW_NOVEL_SCENE_TITLE = '第一幕';
 export const TREE_RENAME = '改名';
 export const TREE_NAME_NEW_CHAPTER = '幫新章取名';
+export const TREE_NAME_NEW_SCENE = '幫新幕取名';
 export const TREE_SAVE_NAME = '確定';
 export const TREE_START_WRITING = '開始寫';
 export const TREE_CANCEL = '取消';
@@ -853,3 +855,7 @@ export const UPDATE_NOTICE_BUSY = '更新中…';
 export const UPDATE_NOTICE_FAILED = '更新沒有成功，請重新整理頁面再試一次。';
 export const UPDATE_NOTICE_CLOSE_LABEL = '×';
 export const UPDATE_NOTICE_CLOSE_ARIA = '關閉更新提示';
+
+// WO-172：子卡片拖出來變回頂層卡片
+export const CARDS_DRAG_TOP_LEVEL_HINT = '拖到這裡變回頂層卡片';
+export const CARDS_DRAG_TOP_LEVEL_ACTIVE = '放開即可變回頂層卡片';

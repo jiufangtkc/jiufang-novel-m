@@ -8,6 +8,7 @@ import {
   canMoveBy,
   expandToNode,
   insertBelowAnchor,
+  insertSceneBelow,
   locateNode,
   moveBy,
   moveChapterToVolume,
@@ -59,6 +60,7 @@ import {
   TREE_ADD_CHAPTER,
   TREE_ADD_CHAPTER_BELOW,
   TREE_ADD_SCENE,
+  TREE_ADD_SCENE_BELOW,
   TREE_ADD_VOLUME,
   TREE_CANCEL,
   TREE_CONFIRM_DELETE,
@@ -68,6 +70,7 @@ import {
   TREE_DONE,
   TREE_DRAG_HINT,
   TREE_NAME_NEW_CHAPTER,
+  TREE_NAME_NEW_SCENE,
   TREE_START_WRITING,
   deleteConfirmShowsRecoverable,
   deleteRecoverableHint,
@@ -927,6 +930,25 @@ export function WriteScreen() {
     addChapter(volumeId);
   }
 
+  function addSceneBelow(sceneNodeId: string) {
+    const location = locateNode(book.nodes, sceneNodeId);
+    const parentChapter = location?.parentId ? findNode(book.nodes, location.parentId) : null;
+    if (!parentChapter || parentChapter.type !== 'file') return;
+    let id = `sc-${Date.now()}`;
+    while (findNode(book.nodes, id)) id = `${id}-1`;
+    const scene = createScene(parentChapter, id);
+    const next = insertSceneBelow(book.nodes, sceneNodeId, scene);
+    if (!next) return;
+    commit(next, treeAddedToast(scene.title), { structure: { kind: 'add', id: scene.id } });
+    pendingScroll.current = scene.id;
+    setPickedId(scene.id);
+    setFreshChapterId(scene.id);
+    setRenameIntent('write');
+    if (desktop) setInlineId(scene.id);
+    else setRenameId(scene.id);
+    setMenu(null);
+  }
+
   function addScene(chapterNodeId: string) {
     const chapterNode = findNode(book.nodes, chapterNodeId);
     if (!chapterNode || chapterNode.type !== 'file') return;
@@ -1381,6 +1403,11 @@ export function WriteScreen() {
               {TREE_ADD_SCENE}
             </button>
           ) : null}
+          {menuNode.type === 'scene' && menu.kind !== 'short' ? (
+            <button type="button" className="menu-item" onClick={() => addSceneBelow(menuNode.id)}>
+              {TREE_ADD_SCENE_BELOW}
+            </button>
+          ) : null}
           {menu.kind === 'full' ? (
             <>
               <button type="button" className="menu-item" disabled={!canMoveBy(book.nodes, menuNode.id, -1)} onClick={() => { shift(menuNode.id, -1); setMenu(null); }}>
@@ -1476,7 +1503,13 @@ export function WriteScreen() {
               finishRename(renameNodeNow.id, value, renameIntent);
             }}
           >
-            <h2>{renameIntent === 'write' ? TREE_NAME_NEW_CHAPTER : TREE_RENAME}</h2>
+            <h2>
+              {renameIntent === 'write'
+                ? renameNodeNow.type === 'scene'
+                  ? TREE_NAME_NEW_SCENE
+                  : TREE_NAME_NEW_CHAPTER
+                : TREE_RENAME}
+            </h2>
             <input
               name="title"
               data-testid="rename-title"
