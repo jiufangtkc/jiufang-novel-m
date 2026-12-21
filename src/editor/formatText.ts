@@ -8,10 +8,14 @@
 
 import { unifyPunctuation } from './unifyPunctuation';
 
-export type FormatKind = 'indent' | 'strip-blank' | 'space-paragraphs' | 'unify-punctuation';
+export type FormatKind =
+  | 'indent'
+  | 'unindent'
+  | 'strip-blank' | 'space-paragraphs' | 'unify-punctuation';
 
 export const FORMAT_KINDS: readonly FormatKind[] = [
   'indent',
+  'unindent',
   'strip-blank',
   'space-paragraphs',
   'unify-punctuation',
@@ -64,6 +68,17 @@ function indentParagraphs(text: string): string {
   return out;
 }
 
+/** (a2) 每個非空行開頭連續的半形空格、全形空格、Tab 全部拿掉；空行、行中與行尾空白原樣保留。 */
+function unindentParagraphs(text: string): string {
+  const { lines, seps } = splitLines(text);
+  let out = '';
+  lines.forEach((line, index) => {
+    out += isBlankLine(line) ? line : line.replace(LEADING_SPACE, '');
+    if (index < seps.length) out += seps[index];
+  });
+  return out;
+}
+
 /** (b) 刪除所有空行；保留行以前一非空行後的第一個換行符號相連。 */
 function stripBlankLines(text: string): string {
   const { lines, seps } = splitLines(text);
@@ -100,6 +115,8 @@ export function formatText(kind: FormatKind, text: string): string {
   switch (kind) {
     case 'indent':
       return indentParagraphs(text);
+    case 'unindent':
+      return unindentParagraphs(text);
     case 'strip-blank':
       return stripBlankLines(text);
     case 'space-paragraphs':

@@ -698,6 +698,7 @@ export const FORMAT_MENU_ITEM = '排版';
 export const FORMAT_DIALOG_TITLE = '排版';
 export const FORMAT_DIALOG_HINT = '選一個排版方式。';
 export const FORMAT_KIND_INDENT = '段首加兩個全形空格';
+export const FORMAT_KIND_UNINDENT = '去除段首縮排';
 export const FORMAT_KIND_STRIP_BLANK = '去除空行';
 export const FORMAT_KIND_SPACE_PARAGRAPHS = '段落之間加空行';
 export const FORMAT_SCOPE_TITLE = '要改哪裡？';

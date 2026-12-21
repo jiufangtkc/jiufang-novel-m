@@ -18,6 +18,7 @@ describe('WO-122 暫定用字（待九方審定）逐字相符', () => {
     expect(copy.FORMAT_DIALOG_TITLE).toBe('排版');
     expect(copy.FORMAT_DIALOG_HINT).toBe('選一個排版方式。');
     expect(copy.FORMAT_KIND_INDENT).toBe('段首加兩個全形空格');
+    expect(copy.FORMAT_KIND_UNINDENT).toBe('去除段首縮排');
     expect(copy.FORMAT_KIND_STRIP_BLANK).toBe('去除空行');
     expect(copy.FORMAT_KIND_SPACE_PARAGRAPHS).toBe('段落之間加空行');
     expect(copy.FORMAT_SCOPE_TITLE).toBe('要改哪裡？');
@@ -76,6 +77,7 @@ describe('WO-122 暫定用字（待九方審定）逐字相符', () => {
         'FORMAT_KIND_INDENT',
         'FORMAT_KIND_SPACE_PARAGRAPHS',
         'FORMAT_KIND_STRIP_BLANK',
+        'FORMAT_KIND_UNINDENT',
         'FORMAT_MENU_ITEM',
         'FORMAT_MORE_ARIA',
         'FORMAT_MORE_GLYPH',
