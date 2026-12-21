@@ -9,6 +9,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObjec
 import { useNavigate } from 'react-router-dom';
 import { findNode, updateNode, type ChapterNode, type DemoProject } from '../data/demo';
 import type { SearchHit } from '../domain/bookSearch';
+import { rememberJumpTarget } from './BookSearchPanelModel';
 import { useLayout } from '../layout';
 import { getProjectCards, useSample } from '../state/sampleStore';
 import {
@@ -207,7 +208,7 @@ export function useBookSearch(
     () => (open ? searchBody(searchNodes, query, scope, chapterId) : []),
     [open, searchNodes, query, scope, chapterId],
   );
-  const groups = useMemo(() => groupHits(hits), [hits]);
+  const groups = useMemo(() => groupHits(hits, searchNodes), [hits, searchNodes]);
   const chapters = useMemo(() => chapterCount(hits), [hits]);
   const currentIndex = indexOfRef(hits, current);
 
@@ -323,6 +324,10 @@ export function useBookSearch(
       if (nativeSide === 'page') setView('editor');
       else if (nativeSide === 'right' && sidePanels.left) closePanel('left');
     } else if (side === 'page') setView('editor');
+    if (project) {
+      const expanded = rememberJumpTarget(window.sessionStorage, project.id, project.nodes, ref.nodeId);
+      if (expanded) actions.setNodes(project.id, expanded);
+    }
     if (ref.nodeId !== chapterId) navigate(`/p/${projectId}/write/${ref.nodeId}`);
   };
 

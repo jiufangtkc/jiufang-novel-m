@@ -160,7 +160,7 @@ import { getDeviceName, restoredCardToast } from '../copy/cardEditCopy';
 import { versionsForChapter } from '../domain/manuscriptVersions';
 import type { DeletedCardRecord } from '../domain/cardArchive';
 import { focusTitleInput } from './titleCaret';
-import { loadTreePlace, saveTreePlace, scrollTopForRow, type TreePlace } from './treeScroll';
+import { loadTreePlace, saveTreePlace, scrollTopForRow, treePlaceOf, type TreePlace } from './treeScroll';
 import { reduceDrag, type DragState } from './dragSession';
 import { useBookArchive } from './useBookArchive';
 import { countWords } from '../domain/wordCount';
@@ -589,15 +589,7 @@ export function WriteScreen() {
     const pane = scrollRef.current;
     const row = pane?.querySelector<HTMLElement>(`[data-node-id="${id}"]`);
     const offset = row && pane ? row.getBoundingClientRect().top - pane.getBoundingClientRect().top : 0;
-    const location = locateNode(book.nodes, id);
-    let prevId: string | null = null;
-    if (location) {
-      const list = location.parentId
-        ? (findNode(book.nodes, location.parentId)?.children ?? [])
-        : book.nodes;
-      prevId = list[location.index - 1]?.id ?? null;
-    }
-    const place: TreePlace = { nodeId: id, prevId, offset };
+    const place: TreePlace = treePlaceOf(book.nodes, id, offset);
     saveTreePlace(window.sessionStorage, book.id, place);
     setHighlightId(id);
     if (layoutMode === 'medium' || layoutMode === 'phone-landscape') {

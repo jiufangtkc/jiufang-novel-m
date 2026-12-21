@@ -6,6 +6,8 @@
  * 只碰章節樹正文；沒有任何卡片欄位，卡片不會被改。
  */
 import { findNode, type ChapterNode } from '../data/demo';
+import { expandToNode, locateNode } from '../domain/chapterOps';
+import { saveTreePlace, treePlaceOf } from '../screens/treeScroll';
 import {
   findInBook,
   replaceAll,
@@ -92,14 +94,39 @@ export function searchBody(
   return findInBook(nodes, query, options);
 }
 
+/** 分組標題：正文在幕裡顯示「章名 › 幕名」，直接在章裡只顯示章名。找不到節點時用 fallback。 */
+export function groupTitle(nodes: readonly ChapterNode[], nodeId: string, fallback = ''): string {
+  const node = findNode(nodes, nodeId);
+  if (!node) return fallback;
+  const parentId = locateNode(nodes, nodeId)?.parentId;
+  const parent = parentId ? findNode(nodes, parentId) : null;
+  return parent && parent.type === 'file' ? `${parent.title} › ${node.title}` : node.title;
+}
+
+/**
+ * 從搜尋結果點進某一幕（或某一章）：和目錄點開同一條路，記住它的目錄位置，
+ * 回到目錄時才會展開並標示在這裡。回傳需要寫回的已展開節點樹；本來就展開則回傳 null。
+ */
+export function rememberJumpTarget(
+  store: Pick<Storage, 'setItem'>,
+  projectId: string,
+  nodes: readonly ChapterNode[],
+  nodeId: string,
+): ChapterNode[] | null {
+  if (!findNode(nodes, nodeId)) return null;
+  saveTreePlace(store, projectId, treePlaceOf(nodes, nodeId, 0));
+  const expanded = expandToNode(nodes, nodeId);
+  return JSON.stringify(expanded) === JSON.stringify(nodes) ? null : expanded;
+}
+
 /** 依章分組，保留章節樹順序與每章處數。 */
-export function groupHits(hits: readonly SearchHit[]): HitGroup[] {
+export function groupHits(hits: readonly SearchHit[], nodes: readonly ChapterNode[] = []): HitGroup[] {
   const groups: HitGroup[] = [];
   const byId = new Map<string, HitGroup>();
   hits.forEach((hit, index) => {
     let group = byId.get(hit.nodeId);
     if (!group) {
-      group = { nodeId: hit.nodeId, title: hit.nodeTitle, hits: [] };
+      group = { nodeId: hit.nodeId, title: groupTitle(nodes, hit.nodeId, hit.nodeTitle), hits: [] };
       byId.set(hit.nodeId, group);
       groups.push(group);
     }
@@ -174,7 +201,7 @@ export function planReplaceAll(
     const before = contentOf(nodes, nodeId);
     return {
       nodeId,
-      title: findNode(nodes, nodeId)?.title ?? '',
+      title: groupTitle(nodes, nodeId),
       before,
       after: contentOf(result.nodes, nodeId),
       spots: spotsFor(before, query, replacement),
@@ -202,7 +229,7 @@ export function planReplaceOne(
   const after = contentOf(result.nodes, ref.nodeId);
   const entry: ReplaceEntry = {
     nodeId: ref.nodeId,
-    title: findNode(nodes, ref.nodeId)?.title ?? '',
+    title: groupTitle(nodes, ref.nodeId),
     before,
     after,
     spots: [{ start: hit.start, length: replacement.length, original: hit.match }],

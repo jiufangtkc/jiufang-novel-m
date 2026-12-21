@@ -1,3 +1,6 @@
+import { findNode, type ChapterNode } from '../data/demo';
+import { locateNode } from '../domain/chapterOps';
+
 export interface TreeScrollMemory {
   scrollTop: number;
   highlightId: string | null;
@@ -7,6 +10,19 @@ export interface TreePlace {
   nodeId: string;
   prevId: string | null;
   offset: number;
+}
+
+/** 要記住的目錄位置：這個節點，以及它在同一層的前一個節點（它被刪掉時回到附近）。 */
+export function treePlaceOf(nodes: readonly ChapterNode[], id: string, offset: number): TreePlace {
+  const location = locateNode(nodes, id);
+  let prevId: string | null = null;
+  if (location) {
+    const list = location.parentId
+      ? (findNode(nodes, location.parentId)?.children ?? [])
+      : nodes;
+    prevId = list[location.index - 1]?.id ?? null;
+  }
+  return { nodeId: id, prevId, offset };
 }
 
 export function treePlaceKey(projectId: string): string {
