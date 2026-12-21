@@ -32,6 +32,7 @@ import {
   FORMAT_KIND_INDENT,
   FORMAT_KIND_SPACE_PARAGRAPHS,
   FORMAT_KIND_STRIP_BLANK,
+  FORMAT_KIND_UNINDENT,
   FORMAT_MENU_ITEM,
   FORMAT_MORE_ARIA,
   FORMAT_MORE_GLYPH,
@@ -63,11 +64,18 @@ export type FormatStep = 'menu' | 'kind' | 'scope' | 'confirm';
 
 const KIND_LABEL: Record<FormatKind, string> = {
   indent: FORMAT_KIND_INDENT,
+  unindent: FORMAT_KIND_UNINDENT,
   'strip-blank': FORMAT_KIND_STRIP_BLANK,
   'space-paragraphs': FORMAT_KIND_SPACE_PARAGRAPHS,
   'unify-punctuation': PUNCT_KIND_LABEL,
 };
-const KIND_ORDER: FormatKind[] = ['indent', 'strip-blank', 'space-paragraphs', 'unify-punctuation'];
+const KIND_ORDER: FormatKind[] = [
+  'indent',
+  'unindent',
+  'strip-blank',
+  'space-paragraphs',
+  'unify-punctuation',
+];
 const SCOPE_LABEL: Record<FormatScope, string> = {
   chapter: FORMAT_SCOPE_CHAPTER,
   book: FORMAT_SCOPE_BOOK,

@@ -141,3 +141,36 @@ describe('WO-122 三種轉換重做同一功能結果不變', () => {
     expect(B('甲\n乙')).toBe('甲\n乙');
   });
 });
+
+describe('WO-175 去除段首縮排', () => {
+  const U = (text: string) => formatText('unindent', text);
+
+  it('兩個全形空格、半形空格、Tab 都拿掉', () => {
+    expect(U(`${IDEO}${IDEO}甲`)).toBe('甲');
+    expect(U('  甲')).toBe('甲');
+    expect(U('\t\t甲')).toBe('甲');
+  });
+
+  it('混合段首空白全部拿掉，多行各自處理', () => {
+    expect(U(` \t${IDEO} ${IDEO}甲\n\t乙\r\n${IDEO}丙`)).toBe('甲\n乙\r\n丙');
+  });
+
+  it('沒有縮排就完全不變', () => {
+    const text = '甲\n乙，丙\n';
+    expect(U(text)).toBe(text);
+  });
+
+  it('空行原樣保留（含只有空白的行）', () => {
+    const text = `${IDEO}甲\n\n \t${IDEO}\n乙`;
+    expect(U(text)).toBe(`甲\n\n \t${IDEO}\n乙`);
+  });
+
+  it('行中與行尾空白不動', () => {
+    expect(U(`${IDEO}甲 乙${IDEO}丙\t乙  \n  丁${IDEO}`)).toBe(`甲 乙${IDEO}丙\t乙  \n丁${IDEO}`);
+  });
+
+  it('與段首加兩個全形空格互為反向：縮排後再去除等於去除原有縮排', () => {
+    const text = ` 甲\n\n\t乙`;
+    expect(U(A(text))).toBe(U(text));
+  });
+});
