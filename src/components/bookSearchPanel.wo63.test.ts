@@ -1,4 +1,6 @@
 import { readFileSync } from 'node:fs';
+import { expandToNode, locateNode } from '../domain/chapterOps';
+import { loadTreePlace } from '../screens/treeScroll';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
@@ -40,6 +42,7 @@ import {
   chapterCount,
   exampleCardTitle,
   groupHits,
+  rememberJumpTarget,
   indexOfRef,
   marksFromRecord,
   nextAfterReplace,
@@ -109,6 +112,10 @@ function renderWrite(mode: LayoutMode, wideColumns: WideColumns | null = null, c
 
 const css = readFileSync(new URL('./BookSearchPanel.css', import.meta.url), 'utf8');
 const pos = (html: string, needle: string) => html.indexOf(needle);
+
+function collapseAll(list: ChapterNode[]): ChapterNode[] {
+  return list.map((n) => ({ ...n, expanded: false, children: n.children ? collapseAll(n.children) : n.children }));
+}
 
 describe('WO-63：四種版面的搜尋入口', () => {
   it('WO-63：手機直拿入口在寫作頁頁首右上（44×44 放大鏡），在看卡片左邊；專注鈕仍在拇指區第三顆（WO-81：打字中另顯示頁首既有入口）', () => {
@@ -277,12 +284,12 @@ describe('WO-63：取代這處與結果分組', () => {
   it('WO-63：結果依章分組並標處數；正文框還沒寫回的字也算進去', () => {
     const state0 = demoFixtureState(NOON);
     const hits = searchBody(fog(state0).nodes, Q, 'book', null);
-    const groups = groupHits(hits);
+    const groups = groupHits(hits, fog(state0).nodes as ChapterNode[]);
     expect(groups.map((group) => [group.title, group.hits.length])).toEqual([
       ['第一章　來信', 4],
       ['第二章　燈塔', 2],
-      ['幕 1　上坡', 1],
-      ['幕 2　守塔人', 1],
+      ['第二章　燈塔 › 幕 1　上坡', 1],
+      ['第二章　燈塔 › 幕 2　守塔人', 1],
       ['第三章　舊照片', 1],
       ['第五章　退潮', 1],
     ]);
@@ -353,5 +360,42 @@ describe('WO-63：文案、朗讀與千分位', () => {
       expect(content.includes('搜索'), rel).toBe(false);
       expect(content.includes('假資料'), rel).toBe(false);
     }
+  });
+
+  it('WO-176：幕的分組標題是「章名 › 幕名」，章直接有正文時只顯示章名，沒有多餘的 ›', () => {
+    const nodes = fog(demoFixtureState(NOON)).nodes as ChapterNode[];
+    const titles = groupHits(searchBody(nodes, Q, 'book', null), nodes).map((g) => g.title);
+    expect(titles).toContain('第二章　燈塔 › 幕 1　上坡');
+    expect(titles).toContain('第一章　來信');
+    expect(titles.filter((t) => t.includes('›')).every((t) => t.startsWith('第二章'))).toBe(true);
+    // 「這一章」搜尋同樣顯示章名 › 幕名
+    const scene = groupHits(searchBody(nodes, Q, 'chapter', 'sc-1'), nodes);
+    expect(scene).toHaveLength(1);
+    expect(scene[0]!.title).toBe('第二章　燈塔 › 幕 1　上坡');
+    // 取代後留下的分組標題一致
+    const plan = planReplaceAll(nodes, Q, R, 'book', null, 1)!;
+    const entry = plan.record.entries.find((e) => e.nodeId === 'sc-1');
+    expect(entry?.title).toBe('第二章　燈塔 › 幕 1　上坡');
+  });
+
+  it('WO-176：從搜尋點進一幕，會記住位置並展開所在的卷與章，回目錄還原後標在該幕', () => {
+    const nodes = collapseAll(fog(demoFixtureState(NOON)).nodes as ChapterNode[]);
+    const saved = new Map<string, string>();
+    const store = { setItem: (k: string, v: string) => void saved.set(k, v), getItem: (k: string) => saved.get(k) ?? null };
+    const expanded = rememberJumpTarget(store, 'fog', nodes, 'sc-1')!;
+    expect(expanded).not.toBeNull();
+    // 回到目錄：與 WriteScreen 還原流程相同，取出記住的位置，祖先已展開
+    const place = loadTreePlace(store, 'fog')!;
+    expect(place.nodeId).toBe('sc-1');
+    expect(expandToNode(expanded, place.nodeId)).toEqual(expanded);
+    const loc = locateNode(expanded, 'sc-1')!;
+    const chapter = findNode(expanded, loc.parentId!)!;
+    expect(chapter.expanded).not.toBe(false);
+    const vol = findNode(expanded, locateNode(expanded, chapter.id)!.parentId!)!;
+    expect(vol.expanded).not.toBe(false);
+    // 已經展開時不必寫回；找不到的節點不記
+    expect(rememberJumpTarget(store, 'fog', expanded, 'sc-1')).toBeNull();
+    expect(rememberJumpTarget(store, 'fog', expanded, 'nope')).toBeNull();
+    expect(loadTreePlace(store, 'fog')!.nodeId).toBe('sc-1');
   });
 });
