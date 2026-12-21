@@ -180,6 +180,16 @@ export function LightbulbIcon(props: IconProps) {
   );
 }
 
+/** WO-173：復原（往左彎的箭頭）。 */
+export function UndoIcon(props: IconProps) {
+  return (
+    <Stroke {...props}>
+      <path d="M9 14 4 9l5-5" />
+      <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
+    </Stroke>
+  );
+}
+
 export function ChartIcon(props: IconProps) {
   return (
     <Stroke {...props}>

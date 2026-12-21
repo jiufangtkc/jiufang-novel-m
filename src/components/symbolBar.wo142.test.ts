@@ -166,7 +166,10 @@ describe('WO-142 EditorPane 接線（原始碼比對）', () => {
   });
 
   it('符號列用 insertSymbol，不用 replaceText；組字中提示用 copy 常數', () => {
-    expect(src).toContain('const { ref, replaceText, insertSymbol } = useWritingSurface(');
+    // WO-173 起解構多了 stepHistory、canUndo；守衛改成逐項確認，符號列仍取得 insertSymbol
+    expect(src).toMatch(
+      /const \{[^}]*\bref\b[^}]*\breplaceText\b[^}]*\binsertSymbol\b[^}]*\} = useWritingSurface\(/,
+    );
     const handler = src.slice(src.indexOf('const handleInsertSymbol'), src.indexOf('const isYieldLeft'));
     expect(handler).toContain('insertSymbol(symbolId)');
     expect(handler).not.toContain('replaceText');
@@ -191,7 +194,8 @@ describe('WO-142 EditorPane 接線（原始碼比對）', () => {
 
   it('useWritingSurface 回傳 insertSymbol；插入走 execCommand 並以 insertSymbolInto 處理，不用 replaceText 路徑', () => {
     expect(surface).toContain("document.execCommand('insertText', false, text)");
-    expect(surface).toContain('return { ref, dirty, replaceText, insertSymbol };');
+    // WO-173 起回傳物件多了 stepHistory、canUndo、canRedo；守衛改成逐項確認 insertSymbol 仍回傳
+    expect(surface).toMatch(/return \{[^}]*\binsertSymbol\b[^}]*\};/);
     expect(surface).toContain('insertSymbolInto(symbolId');
     const core = read('../editor/symbolInsert.ts');
     expect(core).toContain('setRangeText(plan.insertText, start, end');

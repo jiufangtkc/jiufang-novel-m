@@ -35,6 +35,8 @@ export interface TermAutocompleteBarProps {
   disabled: boolean;
   onFallbackInputRef: RefObject<((selection: { start: number; end: number }) => void) | null>;
   onOpenCard: (target: { categoryId: string; cardId: string }) => void;
+  /** WO-173：補全插字之前通知正文，讓這次補全在 undo 紀錄裡獨立成一步（主要路徑與後備路徑都一樣）。 */
+  onBeforeComplete?: () => void;
   /** 僅供靜態輸出測試指定初始比對狀態；一般執行期不傳。 */
   initialMatch?: AutocompleteMatch;
 }
@@ -51,6 +53,7 @@ export function TermAutocompleteBar({
   disabled,
   onFallbackInputRef,
   onOpenCard,
+  onBeforeComplete,
   initialMatch,
 }: TermAutocompleteBarProps) {
   const { state } = useSample();
@@ -119,6 +122,7 @@ export function TermAutocompleteBar({
 
   const handleComplete = (title: string, matchedLength: number, matchedPrefix: string) => {
     const target = textareaRef.current;
+    onBeforeComplete?.();
     const result = applyTermCompletion(
       { title, matchedLength, matchedPrefix },
       {
