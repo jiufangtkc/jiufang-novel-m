@@ -52,6 +52,8 @@ export interface WrapTracker {
   end: () => void;
   /** 每次內容改變時呼叫；回傳 null 代表一般編輯（此時會清掉記憶）。 */
   resolve: (before: string, after: string) => WrapResolution | null;
+  /** WO-173：undo／redo 走到「包選取」那一步前，把那筆記回來（包完又打了字，原本的記憶早被清掉）。 */
+  remember: (record: WrapRecord) => void;
   clear: () => void;
   /** 測試用。 */
   peek: () => { pending: WrapRecord | null; last: WrapRecord | null };
@@ -80,6 +82,10 @@ export function createWrapTracker(): WrapTracker {
       if (last && kind) return { kind, delta: wrapDelta(last, kind, before, after) };
       last = null;
       return null;
+    },
+    remember(record) {
+      pending = null;
+      last = record;
     },
     clear() {
       pending = null;

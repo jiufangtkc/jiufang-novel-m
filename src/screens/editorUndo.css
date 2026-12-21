@@ -1,0 +1,76 @@
+/* WO-173：寫作頁頁首的「復原」小按鈕。至少 44×44，手機只留圖示，中尺寸與電腦寬版加上文字。 */
+.editor-undo-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  flex: 0 0 auto;
+  min-width: 44px;
+  height: 44px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+}
+.editor-undo-button:hover:not(:disabled),
+.editor-undo-button:focus-visible {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.editor-undo-button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.editor-undo-label {
+  display: none;
+  font-size: 0.9rem;
+  white-space: nowrap;
+}
+html[data-layout="wide"] .editor-undo-label,
+html[data-layout="medium"] .editor-undo-label {
+  display: inline;
+}
+html[data-focus-mode="true"] .editor-undo-button {
+  display: none !important;
+}
+
+/* ---- 手機橫拿且鍵盤開著（html.landscape-writing，頁首收起）：右側浮動的 undo 鈕 ----
+   位置：右上「看卡片」（top 8px）正下方，不壓正文，也不碰左上「⋯」與下方專注鈕；至少 44×44。 */
+.editor-undo-floating {
+  display: none;
+}
+html.landscape-writing[data-layout="phone-landscape"] .editor-undo-floating {
+  display: grid;
+  place-items: center;
+  position: fixed;
+  top: 60px;
+  right: 12px;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border-radius: 50%;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  color: var(--text);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+  z-index: 80;
+  cursor: pointer;
+}
+html.landscape-writing[data-layout="phone-landscape"] .editor-undo-floating:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+/* 與其他橫拿浮動鈕相同：側欄開著或搜尋中先收起 */
+html[data-layout="phone-landscape"] .write-layout.tree-open .editor-undo-floating,
+html[data-layout="phone-landscape"] .write-layout.aside-open .editor-undo-floating,
+html[data-layout="phone-landscape"] .write-layout.yield-right .editor-undo-floating,
+html[data-layout="phone-landscape"] .editor.yield-right .editor-undo-floating,
+html[data-layout="phone-landscape"] .editor.yield-left .editor-undo-floating,
+html[data-layout="phone-landscape"] .write-layout.is-searching .editor-undo-floating,
+html[data-focus-mode="true"] .editor-undo-floating {
+  display: none !important;
+}
