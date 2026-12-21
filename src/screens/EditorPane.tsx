@@ -23,7 +23,15 @@ import {
 } from '../components/ManuscriptVersionSheet';
 import { VersionRestoreNotice } from '../components/VersionRestoreNotice';
 import '../components/manuscriptVersionSheet.css';
-import { BackIcon, CardsIcon, FocusIcon, LightbulbIcon, ListTreeIcon } from '../components/Icons';
+import { BackIcon, CardsIcon, FocusIcon, LightbulbIcon, ListTreeIcon, UndoIcon } from '../components/Icons';
+import {
+  EDITOR_REDONE_TOAST,
+  EDITOR_UNDO_ARIA,
+  EDITOR_UNDO_LABEL,
+  EDITOR_UNDONE_TOAST,
+} from '../copy/editorUndoCopy';
+import { attachMultiTouchTap } from './multiTouchUndo';
+import './editorUndo.css';
 import { QuickIdeaSheet } from '../components/QuickIdeaSheet';
 import { QuickIdeaNotice } from '../components/QuickIdeaNotice';
 import '../components/quickIdea.css';
@@ -259,7 +267,7 @@ export function EditorPane({
   const autocompleteFallbackRef = useRef<((selection: { start: number; end: number }) => void) | null>(
     null,
   );
-  const { ref, replaceText, insertSymbol } = useWritingSurface({
+  const { ref, replaceText, insertSymbol, stepHistory, resetHistory, markHistoryBreak, canUndo } = useWritingSurface({
     bookId: projectId,
     chapterId: chapter.id,
     openingText: chapter.content ?? '',
@@ -656,6 +664,8 @@ export function EditorPane({
 
     const result = actions.addTrashItem(projectId, item, { immediate: true });
     if (result.kind === 'added') {
+      // 字進了刪稿暫存：只 undo 正文會讓兩邊對不上，所以這一章的 undo 紀錄從這裡重新開始
+      resetHistory();
       setTrashNotice({
         itemId: item.itemId,
         message:
@@ -696,6 +706,8 @@ export function EditorPane({
         }
         el.setSelectionRange(plan.insertEnd, plan.insertEnd);
       }
+      // 暫存項目已刪、字放回正文：只 undo 正文會讓字兩邊都沒有，所以這一章的 undo 紀錄從這裡重新開始
+      resetHistory();
       recover?.close();
       actions.toast(
         isPicked
@@ -1300,6 +1312,23 @@ export function EditorPane({
     };
   }, [chapter.id, actions]);
 
+  // WO-173：undo／redo（按鈕、雙指／三指輕點共用）。編輯卡片時正文唯讀，不動；沒有可走的步就安靜不理。
+  const runHistory = (direction: 'undo' | 'redo') => {
+    if (cardEdit.editing) return;
+    if (stepHistory(direction) === 'done') {
+      actions.toast(direction === 'undo' ? EDITOR_UNDONE_TOAST : EDITOR_REDONE_TOAST);
+    }
+  };
+  const runHistoryRef = useRef(runHistory);
+  runHistoryRef.current = runHistory;
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    return attachMultiTouchTap(el, (action) =>
+      runHistoryRef.current(action === 'undo' ? 'undo' : 'redo'),
+    );
+  }, [ref]);
+
   useLayoutEffect(() => {
     const textarea = ref.current;
     return () => {
@@ -1605,6 +1634,21 @@ export function EditorPane({
           </button>
         ) : null}
         {!focusMode ? (
+          <button
+            type="button"
+            className="editor-undo-button"
+            aria-label={EDITOR_UNDO_ARIA}
+            disabled={!canUndo || cardEdit.editing}
+            // 不搶走正文焦點，鍵盤不會收起來，也不打斷正在組的字
+            onPointerDown={(event) => keepBodyFocusOnPointerDown(ref.current, event)}
+            onClick={() => runHistory('undo')}
+            data-testid="editor-undo-btn"
+          >
+            <UndoIcon size={20} />
+            <span className="editor-undo-label">{EDITOR_UNDO_LABEL}</span>
+          </button>
+        ) : null}
+        {!focusMode ? (
           <FormatMoreButton
             tools={formatTools}
             className="format-more-button"
@@ -1704,6 +1748,20 @@ export function EditorPane({
           onBeforeOpen={beginQuickIdeaMenuSession}
           onPointerDown={captureMenuSelection}
         />
+      ) : null}
+      {!focusMode ? (
+        // 手機橫拿且鍵盤開著時頁首會收起，這顆浮動的 undo 鈕才露出（其餘情況 CSS 不顯示，不會跟頁首那顆重複）
+        <button
+          type="button"
+          className="editor-undo-floating"
+          aria-label={EDITOR_UNDO_ARIA}
+          disabled={!canUndo || cardEdit.editing}
+          onPointerDown={(event) => keepBodyFocusOnPointerDown(ref.current, event)}
+          onClick={() => runHistory('undo')}
+          data-testid="editor-undo-floating-btn"
+        >
+          <UndoIcon size={20} />
+        </button>
       ) : null}
       <FormatLayer tools={formatTools} extraMenuItems={extraMenuItems} />
       {!focusMode ? <FormatNotice tools={formatTools} /> : null}
@@ -1865,6 +1923,7 @@ export function EditorPane({
           disabled={cardEdit.editing || searchHooks.marking}
           onFallbackInputRef={autocompleteFallbackRef}
           onOpenCard={handleOpenAutocompleteCard}
+          onBeforeComplete={markHistoryBreak}
         />
         {showSymbolBar ? (
           <SymbolBar
