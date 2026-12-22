@@ -15,6 +15,7 @@ import { SettingsScreen } from './screens/SettingsScreen';
 import { StatsScreen } from './screens/StatsScreen';
 import { TimelineScreen } from './screens/TimelineScreen';
 import { WelcomeRevisitScreen } from './screens/WelcomeRevisitScreen';
+import { FileUpdateProvider } from './screens/FileUpdateHost';
 import { InstallAppLayer, InstallAppProvider } from './screens/InstallAppHost';
 import { WhatsNewLayer, WhatsNewProvider } from './screens/WhatsNewHost';
 import { Workspace } from './screens/Workspace';
@@ -46,6 +47,7 @@ export function App() {
         <BrowserRouter>
           <InstallAppProvider>
             <WhatsNewProvider>
+              <FileUpdateProvider>
               <DailyWriteArrival />
               <div className="app-shell">
                 <Routes>
@@ -70,6 +72,7 @@ export function App() {
               </div>
               <WhatsNewLayer />
               <InstallAppLayer />
+              </FileUpdateProvider>
             </WhatsNewProvider>
           </InstallAppProvider>
         </BrowserRouter>

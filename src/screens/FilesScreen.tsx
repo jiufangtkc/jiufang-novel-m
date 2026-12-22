@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { ManuscriptNotFound } from '../components/ManuscriptNotFound';
 import { useNavigate, useParams } from 'react-router-dom';
-import { CloudUploadIcon, DownloadIcon, FolderIcon, HomeIcon, SaveIcon } from '../components/Icons';
+import { CloudUploadIcon, DownloadIcon, FileIcon, FolderIcon, HomeIcon, SaveIcon } from '../components/Icons';
 import {
   EXPORT_FULL_TEXT_BUTTON,
   EXPORT_FULL_TEXT_HINT,
@@ -30,6 +30,8 @@ import { appSpaceStatusLine } from './filesStatus';
 import { filesPageLayout } from './filesPageLayout';
 import { DatasetExportDialog } from './DatasetExportDialog';
 import { ExportDialog } from './ExportDialog';
+import { FILE_UPDATE_BUTTON, FILE_UPDATE_CHECKING, FILE_UPDATE_ROW_HINT } from '../copy/fileUpdateCopy';
+import { useFileUpdate } from './FileUpdateHost';
 import { useOpenManuscriptFile } from './useOpenManuscriptFile';
 import './importExport.css';
 
@@ -45,6 +47,7 @@ export function FilesScreen() {
   const navigate = useNavigate();
   // WO-121：「開啟別的稿子」與首頁共用同一段開檔流程（picker／file input／busy／失敗提示）。須在條件 return 之前呼叫。
   const openFile = useOpenManuscriptFile();
+  const fileUpdate = useFileUpdate();
   const [exportOpen, setExportOpen] = useState(false);
   const exportButtonRef = useRef<HTMLButtonElement>(null);
   // WO-153：匯出資料集有自己的選單與焦點回位，不併進「匯出稿子」。
@@ -213,6 +216,23 @@ export function FilesScreen() {
           <div className="files-group-head">
             <h2 className="files-group-title">{FILES_GROUP_OPEN_CLOSE}</h2>
           </div>
+
+          {computer && supportsDirectWriteback ? (
+            <button
+              type="button"
+              className="setting-row"
+              data-testid="check-file-update"
+              disabled={fileUpdate.checking}
+              aria-busy={fileUpdate.checking ? 'true' : undefined}
+              onClick={() => void fileUpdate.checkNow(project.id)}
+            >
+              <FileIcon />
+              <span>
+                <strong>{fileUpdate.checking ? FILE_UPDATE_CHECKING : FILE_UPDATE_BUTTON}</strong>
+                <small>{FILE_UPDATE_ROW_HINT}</small>
+              </span>
+            </button>
+          ) : null}
 
           <button
             type="button"

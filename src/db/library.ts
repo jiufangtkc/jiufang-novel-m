@@ -90,6 +90,19 @@ async function putBookDirect(book: StoredBook): Promise<void> {
   }
 }
 
+/**
+ * WO-177：換成原檔內容之前，留這個裝置上現在那份的備份用的 App 空間代號。
+ * 它不是一本稿子：載入稿子清單時略過、刪稿時一起刪掉。
+ */
+export const BEFORE_FILE_UPDATE_PREFIX = 'beforeupdate-';
+export function beforeFileUpdateKey(bookKey: string): string {
+  return `${BEFORE_FILE_UPDATE_PREFIX}${bookKey}`;
+}
+/** WO-177：同一次備份配對裡，位置記憶中還沒按「完成」的卡片草稿（JSON 位元組；不放進 .db，也不是稿子）。 */
+export function beforeFileUpdateDraftsKey(bookKey: string): string {
+  return `${BEFORE_FILE_UPDATE_PREFIX}drafts-${bookKey}`;
+}
+
 export async function putBook(book: StoredBook): Promise<void> {
   if (isBookRemoved(book.key)) return;
   await serializeBookWrite(book.key, () => putBookDirect(book));
@@ -103,6 +116,9 @@ export async function putBook(book: StoredBook): Promise<void> {
 export async function removeBook(key: string): Promise<void> {
   if (!key) return;
   markBookRemoved(key);
+  // WO-177：這份稿子留過的「換成原檔前」備份也一起刪（刪不到也不擋刪稿）。
+  await (await appSpace()).remove(beforeFileUpdateKey(key)).catch(() => undefined);
+  await (await appSpace()).remove(beforeFileUpdateDraftsKey(key)).catch(() => undefined);
   const queued = bookWriteTails.get(key);
   if (queued) await queued;
   const running = inflightPuts.get(key);
@@ -215,6 +231,7 @@ export async function loadStoredBooks(now = new Date()): Promise<ImportedBook[]>
   for (const item of stored) {
     // WO-116：已刪稿子即使讀取在刪除前就開始，也不回傳。
     if (isBookRemoved(item.key)) continue;
+    if (item.key.startsWith(BEFORE_FILE_UPDATE_PREFIX)) continue;
     if (!hasSqliteHeader(item.bytes)) continue;
     let db: MemoryDb | null = null;
     try {

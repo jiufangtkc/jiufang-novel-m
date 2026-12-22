@@ -38,6 +38,8 @@ import { KeepOnlyThisDialog } from './KeepOnlyThisDialog';
 import { RemoveFromDeviceDialog } from './RemoveFromDeviceDialog';
 import { useFirstRunWelcome } from './useFirstRunWelcome';
 import { useImportTextFile } from './useImportTextFile';
+import { canPickLocalFiles } from '../db/browserDisk';
+import { useFileUpdate } from './FileUpdateHost';
 import { useOpenManuscriptFile } from './useOpenManuscriptFile';
 import { isWelcomeStartNew } from './welcomeStart';
 import { useWelcomeSteps } from './WelcomeSteps';
@@ -53,6 +55,8 @@ export function HomeScreen() {
   const [creating, setCreating] = useState(false);
   // 「開啟稿子」：picker 或隱藏 file input（WO-111 抽成共用，歡迎導覽收尾也用）。
   const openFile = useOpenManuscriptFile();
+  const fileUpdate = useFileUpdate();
+  const [openingCheck, setOpeningCheck] = useState(false);
   // WO-120：「匯入文字檔」（原在檔案頁）。WO-126：選檔後開視窗，先預覽再確定，成功直接開成新稿子。
   const importText = useImportTextFile();
   const installApp = useInstallApp();
@@ -146,7 +150,26 @@ export function HomeScreen() {
                 className={entry.otherSameBookIds.length > 0 ? 'project-card has-keep-one' : 'project-card'}
                 data-testid="project-card"
               >
-                <Link to={manuscriptWritePath(project)} className="project-main">
+                <Link
+                  to={manuscriptWritePath(project)}
+                  className="project-main"
+                  // WO-177：電腦版（能記住原檔把手）點開稿時先安靜比對原檔；比完（或不用比）才進寫作頁。
+                  onClick={(event) => {
+                    if (!canPickLocalFiles() || !project.hasExternalFile) return;
+                    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+                    event.preventDefault();
+                    if (openingCheck) return;
+                    setOpeningCheck(true);
+                    const to = manuscriptWritePath(project);
+                    void fileUpdate
+                      .checkOnOpen(project.id)
+                      .catch(() => undefined)
+                      .finally(() => {
+                        setOpeningCheck(false);
+                        navigate(to);
+                      });
+                  }}
+                >
                   <span className="project-icon">
                     <BookIcon />
                   </span>

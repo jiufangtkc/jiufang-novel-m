@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { openFileErrorMessage } from '../copy/userFacing';
-import { canPickLocalFiles } from '../db/browserDisk';
+import { canPickLocalFiles, OpenPickerUnavailableError } from '../db/browserDisk';
 import { writePath } from '../domain/openManuscript';
-import { dispatchOpen, readBrowserRouteEnv } from '../domain/openFileRoute';
+import { dispatchOpen } from '../domain/openFileRoute';
 import type { DuplicateChoice, DuplicateOpenInfo } from '../domain/duplicateOpen';
 import { useSample } from '../state/sampleStore';
 import { DuplicateOpenDialog } from './DuplicateOpenDialog';
@@ -12,9 +12,9 @@ export type OpenFileResult = 'opened' | 'cancelled' | 'failed';
 
 /**
  * 首頁「開啟稿子」原本的做法抽出來共用（WO-111：歡迎導覽收尾「開始寫」也走這裡，不另造一套）。
- * - 支援開檔與存檔 picker 且不是 Windows 桌面：openWithPicker（之後可直接寫回）。
- * - 不支援，或 WO-123 起的 Windows 桌面（系統選檔視窗遮住瀏覽器時 picker 會被瀏覽器取消）：
- *   點隱藏的 file input，選了 .db 交給 importFile。input 沒有原檔把手，第一次儲存會問存放位置。
+ * - 支援開檔與存檔 picker（含 Windows 桌面，WO-177 起）：openWithPicker，記住原檔把手與指紋（之後可直接寫回、開稿比對原檔）。
+ *   按取消（AbortError）安靜結束；選檔視窗叫不起來才退回 file input。
+ * - 不支援（手機等）：點隱藏的 file input，選了 .db 交給 importFile。input 沒有原檔把手，第一次儲存會問存放位置。
  * - 分流集中在 domain/openFileRoute.ts 的 dispatchOpen。
  * - 打開就進寫作頁；打不開跳 OPEN_DB_FAIL。.db 用檔案自己的目標。
  * open 一定要在按鈕的點擊裡直接呼叫（系統選檔需要使用者手勢）。after 只用來通知結果（例如沒選檔就回首頁）。
@@ -82,7 +82,6 @@ export function useOpenManuscriptFile(): {
     afterRef.current = after ?? null;
     dispatchOpen({
       canPick: canPickLocalFiles(),
-      env: readBrowserRouteEnv(),
       runPicker: () => {
         begin();
         // 這一行仍在點擊的同步段落裡：openWithPicker 第一步就是 showOpenFilePicker。
@@ -97,6 +96,11 @@ export function useOpenManuscriptFile(): {
             }
           })
           .catch((error) => {
+            // WO-177：選檔視窗根本叫不起來時，才安全退回 file input（仍在點擊後不久的有效操作時機內）。
+            if (error instanceof OpenPickerUnavailableError) {
+              inputRef.current?.click();
+              return;
+            }
             actions.toast(openFileErrorMessage(error));
             settle('failed');
           })
