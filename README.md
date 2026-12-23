@@ -2,6 +2,16 @@
 
 可加到 iPhone 主畫面、離線也能用的網頁小說編輯器。
 
+## 技術棧
+
+- 語言：TypeScript
+- 畫面框架：React 19
+- 建置工具：Vite
+- 測試：Vitest、Playwright
+- 建議環境：Node.js 22
+
+接手開發先讀：[docs/交接.md](docs/交接.md)、[AGENTS.md](AGENTS.md)、[docs/工單/README.md](docs/工單/README.md)、[docs/規格/產品規格.md](docs/規格/產品規格.md)。
+
 - 能開啟與儲存跟桌面版相容的 `.db` 稿子檔。
 - 能把文字檔（`.txt`）匯入成新稿子。
 - 能把全文或自選章節匯出成 Word 或 TXT；資料集的卡片可匯出成 Word、網頁（Wiki）或 Excel。
