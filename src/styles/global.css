@@ -4056,3 +4056,16 @@ html[data-pointer="mouse"] .cards-subcard-button {
   outline-offset: -2px;
   border-radius: 6px;
 }
+
+/* WO-177：開稿時「要看看原檔有沒有更新嗎？」的小提示。沿用 .toast 的配色，只改成貼在畫面上方；不是對話框，沒有遮罩、不搶焦點。 */
+.toast.file-update-hint {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  top: calc(var(--safe-top, 0px) + 8px);
+  bottom: auto;
+  max-width: 560px;
+  margin: 0 auto;
+}
+.file-update-hint-text { flex: 1 1 auto; min-width: 0; }
+.toast.file-update-hint .button { flex: 0 0 auto; min-width: 44px; padding: 0 12px; }

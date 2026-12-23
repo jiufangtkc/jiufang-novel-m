@@ -5,6 +5,9 @@ export interface DiskFile {
   write(bytes: Uint8Array): Promise<void>;
   queryPermission(): Promise<'granted' | 'prompt' | 'denied'>;
   requestPermission(): Promise<'granted' | 'denied'>;
+  /** WO-177：只問「讀取」權限（開稿比對原檔用；只有讀取權限時不能被誤判成未授權）。 */
+  queryReadPermission?(): Promise<'granted' | 'prompt' | 'denied'>;
+  requestReadPermission?(): Promise<'granted' | 'denied'>;
   /** 瀏覽器的檔案把手。存檔視窗要用它從舊檔的資料夾開。 */
   directoryHint?: unknown;
 }

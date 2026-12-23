@@ -2,6 +2,14 @@ import { DB_FILE_TYPE_LABEL } from '../copy/userFacing';
 import type { DiskFile } from './fileTarget';
 import { SavePickerAbortedError } from './savePickerAbort';
 
+/** WO-177：showOpenFilePicker 根本叫不起來（沒有使用者手勢、在不允許的框架裡等），呼叫端才改走隱藏的 file input。 */
+export class OpenPickerUnavailableError extends Error {
+  constructor() {
+    super('open-picker-unavailable');
+    this.name = 'OpenPickerUnavailableError';
+  }
+}
+
 interface SavePickerConfig {
   suggestedName?: string;
   startIn?: unknown;
@@ -37,8 +45,8 @@ export function savePickerConfig(suggestedName: string, directoryHint?: unknown)
 }
 
 interface PermissionedHandle extends FileSystemFileHandle {
-  queryPermission(descriptor: { mode: 'readwrite' }): Promise<'granted' | 'prompt' | 'denied'>;
-  requestPermission(descriptor: { mode: 'readwrite' }): Promise<'granted' | 'prompt' | 'denied'>;
+  queryPermission(descriptor: { mode: 'read' | 'readwrite' }): Promise<'granted' | 'prompt' | 'denied'>;
+  requestPermission(descriptor: { mode: 'read' | 'readwrite' }): Promise<'granted' | 'prompt' | 'denied'>;
 }
 
 function withPermission(handle: FileSystemFileHandle): PermissionedHandle {
@@ -83,6 +91,13 @@ export function diskFileFromHandle(handle: FileSystemFileHandle): DiskFile & { s
       const result = await withPermission(handle).requestPermission({ mode: 'readwrite' });
       return result === 'granted' ? 'granted' : 'denied';
     },
+    async queryReadPermission() {
+      return withPermission(handle).queryPermission({ mode: 'read' });
+    },
+    async requestReadPermission() {
+      const result = await withPermission(handle).requestPermission({ mode: 'read' });
+      return result === 'granted' ? 'granted' : 'denied';
+    },
   };
 }
 
@@ -94,21 +109,27 @@ export async function pickExistingDatabase(): Promise<{
 } | null> {
   const host = pickerWindow();
   if (!host.showOpenFilePicker) return null;
+  let handle: FileSystemFileHandle | undefined;
   try {
-    const [handle] = await host.showOpenFilePicker({
+    [handle] = await host.showOpenFilePicker({
       multiple: false,
       excludeAcceptAllOption: false,
       types: [DATABASE_FILE_TYPE],
     });
-    if (!handle) return null;
-    // WO-121：開檔只讀，不索取寫入權限（含背景呼叫）。把手留著，第一次存檔時由 saveProject 的 ensurePermission 才問。
-    const file = diskFileFromHandle(handle);
-    const raw = await handle.getFile();
-    return { bytes: new Uint8Array(await raw.arrayBuffer()), file, lastModified: raw.lastModified };
   } catch (error) {
+    // 使用者按取消（AbortError）是正常結束，不是錯誤。
     if (error instanceof DOMException && error.name === 'AbortError') return null;
+    // 叫不起選檔視窗本身（不是讀檔失敗）：讓呼叫端安全退回 file input。
+    if (error instanceof DOMException && (error.name === 'SecurityError' || error.name === 'NotAllowedError')) {
+      throw new OpenPickerUnavailableError();
+    }
     throw error;
   }
+  if (!handle) return null;
+  // WO-121：開檔只讀，不索取寫入權限（含背景呼叫）。把手留著，第一次存檔時由 saveProject 的 ensurePermission 才問。
+  const file = diskFileFromHandle(handle);
+  const raw = await handle.getFile();
+  return { bytes: new Uint8Array(await raw.arrayBuffer()), file, lastModified: raw.lastModified };
 }
 
 async function pickSaveOnce(suggestedName: string, directoryHint?: unknown): Promise<DiskFile> {

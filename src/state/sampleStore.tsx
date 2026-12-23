@@ -37,6 +37,7 @@ import {
   recallOpenFile,
   rememberOpenFile,
   rememberOpenFileFingerprint,
+  recallOpenFileFingerprint,
 } from '../db/openFileMemory';
 import {
   currentShareGeneration,
@@ -150,8 +151,11 @@ import { usableFileTimeMs } from '../domain/saveClock';
 import { type FileCard, type FileLog, type FileProjectInfo } from '../db/projectFile';
 import { appSpace } from '../db/browserSpace';
 import {
+  beforeFileUpdateDraftsKey,
+  beforeFileUpdateKey,
   getBook,
   importBook,
+  putBook,
   readBookBytes,
   loadStoredBooks,
   saveBookBytes,
@@ -186,7 +190,7 @@ import {
   type DuplicateChoice,
   type DuplicateOpenInfo,
 } from '../domain/duplicateOpen';
-import { createDeviceOnlyProbe } from './deviceOnlyContent';
+import { collectDeviceCardDrafts, createDeviceOnlyProbe, encodeCardDrafts } from './deviceOnlyContent';
 import type { FormatChange, FormatSnapshot, FormatSnapshotEntry } from '../editor/formatScope';
 import type { VersionRestoreUndoSnapshot } from '../editor/versionRestoreFlow';
 import {
@@ -248,7 +252,14 @@ import {
 import { expandToNode, placeRecovered, writingOrder } from '../domain/chapterOps';
 import { DEFAULT_PROJECT_CATEGORY_ORDER_RAW } from '../data/demoCards';
 import { isBuiltinSampleBook } from '../domain/builtinSampleBook';
-import { navMemoryKey, readNavMemory } from './navMemory';
+import { forgetNavMemory, navMemoryKey, readNavMemory } from './navMemory';
+import {
+  runFileUpdateCheck,
+  sameBookContent,
+  type FileCheckMode,
+  type FileCheckOutcome,
+  type FileCheckUi,
+} from './fileUpdateCheck';
 import { dropUntouchedSamples } from './sampleCleanup';
 import { bookArchive, type ArchiveClient } from '../db/chapterArchive';
 import { appUpdateFlow, bindUpdateFlowDeps, swapToNewVersion, type StashOutcome } from '../pwa/updateFlow';
@@ -3043,6 +3054,8 @@ export interface SampleActions {
     options?: { prepared?: PreparedDataset; isCancelled?: () => boolean },
   ) => Promise<DatasetExportOutcome>;
   openWithPicker: (options?: OpenDuplicateOptions) => Promise<{ id: string; chapterId: string | null } | null>;
+  /** WO-177：比對這份稿子開啟時的電腦原檔（只有電腦版呼叫；見 state/fileUpdateCheck.ts）。 */
+  checkFileUpdate: (input: { projectId: string; mode: FileCheckMode; ui: FileCheckUi }) => Promise<FileCheckOutcome>;
   stashDraft: () => Promise<void>;
   renameBook: (projectId: string, rawTitle: string) => {
     ok: boolean;
@@ -5017,6 +5030,140 @@ async function openAndAttachBook(input: {
 }
 
 /**
+ * WO-177：原檔位元組和這個裝置上的稿子，語意上是不是同一份（書本身分、章節、書本資訊、卡片、紀錄與附加表）。
+ * 本機這邊也走「寫出 .db 再讀回」，兩邊用同一個解析器；無法確認一律 false。
+ */
+export async function fileSameAsLocalBook(input: {
+  bytes: Uint8Array;
+  state: SampleState;
+  project: DemoProject;
+}): Promise<boolean> {
+  const { state, project } = input;
+  const opened = await readBookBytes('pending-check', input.bytes, 'pending-check');
+  const localSnap = await snapshotManuscript(state, project, false);
+  const local = await readBookBytes('pending-check', localSnap.bytes, 'pending-check');
+  const extra = state.fileExtras[project.dbKey ?? project.id];
+  return sameBookContent(opened, local, {
+    bookUuid: project.bookUuid,
+    bookMetaPersisted: project.bookMetaPersisted,
+    reads: [extra?.bookMeta, extra?.trash, extra?.chapterVersions, extra?.transfer, extra?.timeline],
+  });
+}
+
+async function removeStaleDraftBackup(key: string): Promise<void> {
+  try {
+    await (await appSpace()).remove(beforeFileUpdateDraftsKey(key));
+  } catch {
+    // 見呼叫處。
+  }
+}
+
+/**
+ * WO-177：把這份稿子換成原檔裡的內容（同一個代號，原地換）。
+ * 順序確保「絕不掉稿」：先解析原檔（壞檔直接丟錯、什麼都沒動）→ 留這個裝置上現在內容的備份（留不成就丟錯、不換）
+ * → 寫入新內容（寫不進去就把備份放回去再丟錯）→ 最後才更新畫面上的稿子與基準。
+ */
+export async function replaceProjectWithFileBytes(input: {
+  project: DemoProject;
+  bytes: Uint8Array;
+  file: DiskFile;
+  fingerprint: string;
+  fileModifiedMs?: number | null;
+  /** 這個裝置上現在的內容（含還沒併進去的草稿），用來留備份。 */
+  localBytes: () => Promise<Uint8Array>;
+  /**
+   * 檢查開始時這份稿子的身分證快照。先另存再換時，另存（WO-137 方案 A）會把目前稿子換發新 UUID，
+   * 原檔驗證與身分備援要認的是另存之前的原稿身分證；沒傳就用傳進來的稿子目前的身分證。
+   */
+  originalIdentity?: Pick<DemoProject, 'bookUuid' | 'bookCreatedAtMs' | 'originBookUuid' | 'bookMetaPersisted'>;
+  dispatch: (action: Action) => void;
+  env: Pick<SaveEnvironment, 'targets'>;
+  store: KeyValueStore | null;
+  /** 換好後：把已存版本記號對齊目前內容、清掉存檔衝突標記。 */
+  onReplaced: (bookKey: string) => void;
+  now?: Date;
+}): Promise<void> {
+  const { project } = input;
+  const key = project.dbKey ?? project.id;
+  const identity = input.originalIdentity ?? project;
+  const local = await input.localBytes();
+  const book = await readBookBytes(input.file.name, input.bytes, key, input.now, {
+    bookUuid: identity.bookUuid,
+    bookCreatedAtMs: identity.bookCreatedAtMs,
+    originBookUuid: identity.originBookUuid,
+  });
+  if (identity.bookMetaPersisted && book.bookMetaPersisted && identity.bookUuid !== book.bookUuid) {
+    throw new Error('原檔和這份稿子不是同一本');
+  }
+  const previous = await getBook(key).catch(() => null);
+  // 位置記憶裡還沒按「完成」的卡片草稿：取代成功後位置記憶會被清掉，所以先隨備份留一份（讀不出來或寫不進去都擋住取代）。
+  const cardDrafts = collectDeviceCardDrafts(project, input.store);
+  await putBook({
+    key: beforeFileUpdateKey(key),
+    filename: project.filename ?? input.file.name,
+    title: project.title,
+    bytes: local,
+    hasExternalFile: true,
+  });
+  if (Object.keys(cardDrafts).length > 0) {
+    await putBook({
+      key: beforeFileUpdateDraftsKey(key),
+      filename: 'card-drafts.json',
+      title: project.title,
+      bytes: encodeCardDrafts(cardDrafts),
+    });
+  } else {
+    // 清掉上一次留下的舊草稿備份，免得和這次的內容備份配錯對（清不掉不影響換稿安全）。
+    await removeStaleDraftBackup(key);
+  }
+  try {
+    await putBook({
+      key,
+      filename: book.filename,
+      title: book.title,
+      bytes: book.bytes,
+      hasExternalFile: true,
+      titleInFile: book.info.title,
+      titleSavePending: null,
+      bookUuid: book.bookUuid,
+      bookCreatedAtMs: book.bookCreatedAtMs,
+      originBookUuid: book.originBookUuid,
+      bookMetaPersisted: book.bookMetaPersisted,
+    });
+  } catch (error) {
+    await putBook(previous ?? { key, filename: project.filename ?? input.file.name, title: project.title, bytes: local, hasExternalFile: true }).catch(
+      () => undefined,
+    );
+    throw error;
+  }
+  try {
+    await input.env.targets.save(key, { filename: book.filename, file: input.file, lastKnownFingerprint: input.fingerprint });
+  } catch {
+    // 瀏覽器記不住位置時不阻斷；這次開著的記憶體把手仍可用。
+  }
+  rememberOpenFile(key, input.file);
+  rememberOpenFileFingerprint(key, input.file, input.fingerprint);
+  // 這個裝置上還沒併進去的草稿屬於被換掉的內容，留著會在換好後又蓋回去。
+  if (input.store) {
+    try {
+      const draft = loadLiveDraft(input.store);
+      if (draft && deviceKeysOf(project).includes(draft.projectId)) clearLiveDraft(input.store);
+      for (const id of deviceKeysOf(project)) forgetNavMemory(id, input.store);
+    } catch {
+      // 清不掉也不擋：換好的內容已在 App 空間。
+    }
+  }
+  input.dispatch(attachActionForBook(book, { updatedLabel: '剛剛' }));
+  input.dispatch({
+    type: 'record-project-save',
+    projectId: book.key,
+    atMs: usableFileTimeMs(input.fileModifiedMs) ?? Date.now(),
+  });
+  input.dispatch({ type: 'clear-dirty-after-file-save', projectId: book.key, clearDirty: true });
+  input.onReplaced(book.key);
+}
+
+/**
  * WO-130：手動「儲存專案」（含頁首點擊「還沒存成檔案」、檔案頁按鈕與 Ctrl/Cmd+S）主流程。
  * 與背景自動存檔共用同一條 snapshotManuscript → saveProjectFromClick → applySaveOutcome 管線與單飛鎖。
  */
@@ -6516,7 +6663,7 @@ export function SampleProvider({
             deviceOnly: createDeviceOnlyProbe(deviceStore()),
           }
         : {};
-    return {
+    const built: SampleActions = {
       dismissRecent: (id) => dispatch({ type: 'dismiss-recent', id }),
       removeFromDevice: removeFromDeviceAction,
       addProject: (title, shape = 'novel') => {
@@ -6794,6 +6941,98 @@ export function SampleProvider({
           },
         });
       },
+      checkFileUpdate: async ({ projectId, mode, ui }) => {
+        // 先等進行中的存檔寫完，避免比對到一半被改。
+        if (fileSaveInflightRef.current) await fileSaveInflightRef.current.promise.catch(() => undefined);
+        const first = stateRef.current.projects.find((item) => item.id === projectId);
+        if (!first) return { kind: 'read-failed' };
+        const key = first.dbKey ?? first.id;
+        const env = getSaveEnv();
+        let file = recallOpenFile(key) ?? null;
+        let target: Awaited<ReturnType<typeof env.targets.load>> = null;
+        if (!file) {
+          target = await env.targets.load(key).catch(() => null);
+          file = target?.file ?? null;
+          if (file) rememberOpenFile(key, file);
+        }
+        const inMemory = recallOpenFileFingerprint(key, file);
+        if (!target && inMemory === undefined && file) target = await env.targets.load(key).catch(() => null);
+        const baseline = inMemory !== undefined ? inMemory : (target?.lastKnownFingerprint ?? null);
+        const currentProject = () => stateRef.current.projects.find((item) => item.id === projectId) ?? first;
+        // 先另存（WO-137 方案 A）會把稿子換發新 UUID；取代時要認檢查開始時的原稿身分證。
+        const originalIdentity = {
+          bookUuid: first.bookUuid,
+          bookCreatedAtMs: first.bookCreatedAtMs,
+          originBookUuid: first.originBookUuid,
+          bookMetaPersisted: first.bookMetaPersisted,
+        };
+        const liveOf = () =>
+          applyUncommittedDraftToProject(currentProject(), readLiveDraftFromEditor(), isLiveDraftComposing());
+        const store = deviceStore();
+        return runFileUpdateCheck({
+          mode,
+          file,
+          hasExternalFile: Boolean(first.hasExternalFile) && !isSampleBook(first),
+          baseline,
+          isLocalDirty: () => {
+            const latest = stateRef.current;
+            const project = currentProject();
+            return (
+              Boolean(latest.saveMeta[project.id]?.dirtySinceFileSave) ||
+              (latest.contentRevById?.[project.id] ?? 0) !== (lastSavedRevByIdRef.current[project.id] ?? 0) ||
+              liveOf().hasDiff ||
+              isLiveDraftComposing() ||
+              createDeviceOnlyProbe(store)(project)
+            );
+          },
+          sameContentAsLocal: async (bytes) =>
+            // 本機還有沒存進稿子的內容（即時草稿、正在輸入、未完成的卡片草稿）：不確定，不補基準。
+            !(liveOf().hasDiff || isLiveDraftComposing() || createDeviceOnlyProbe(store)(currentProject())) &&
+            fileSameAsLocalBook({ bytes, state: stateRef.current, project: liveOf().project }),
+          rememberBaseline: async (diskFile, fingerprint) => {
+            rememberOpenFile(key, diskFile);
+            rememberOpenFileFingerprint(key, diskFile, fingerprint);
+            try {
+              await env.targets.save(key, { filename: diskFile.name, file: diskFile, lastKnownFingerprint: fingerprint });
+            } catch {
+              // 記不住就只留在這次開著的記憶體。
+            }
+          },
+          saveAs: async () => {
+            // 另存專案作用在目前開著的那份。
+            if (stateRef.current.activeProjectId !== projectId) dispatch({ type: 'focus-project', id: projectId });
+            const outcome = await built.saveProjectAs();
+            return (
+              outcome?.kind === 'saved-as' ||
+              outcome?.kind === 'saved-under-new-title' ||
+              outcome?.kind === 'handed-off'
+            );
+          },
+          replaceWith: async ({ bytes, file: diskFile, fingerprint }) => {
+            const project = currentProject();
+            await replaceProjectWithFileBytes({
+              project,
+              bytes,
+              file: diskFile,
+              fingerprint,
+              originalIdentity,
+              localBytes: async () => {
+                const live = liveOf();
+                return (await snapshotManuscript(stateRef.current, live.project, false)).bytes;
+              },
+              dispatch,
+              env,
+              store,
+              onReplaced: (bookKey) => {
+                lastSavedRevByIdRef.current[bookKey] = stateRef.current.contentRevById?.[bookKey] ?? 0;
+                autoSaveConflictRef.current = { ...autoSaveConflictRef.current, [bookKey]: false };
+                setAutoSaveConflictById((prev) => (prev[bookKey] ? { ...prev, [bookKey]: false } : prev));
+              },
+            });
+          },
+          ui,
+        });
+      },
       importTextFile: async (file) => {
         const outcome = await runTextImport({
           filename: file.name,
@@ -7018,6 +7257,7 @@ export function SampleProvider({
         dispatch({ type: 'toast', message });
       },
     };
+    return built;
   }, [state, stashActiveProject]);
 
   const achievementCount = countAchievements(state.schedule.settled);
