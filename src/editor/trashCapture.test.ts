@@ -236,7 +236,11 @@ describe('WO-138 第 4 段：useWritingSurface 接線守衛', () => {
     expect(surface).toContain('trashCapture.noteSelection');
     expect(surface).toContain('trashCapture.noteHistoryUndo');
     expect(surface).toContain('trashCapture.handleEdit');
-    expect(surface).toContain('trashCapture.rememberAutoTrash');
+    // WO-178：記住最近一筆的動作收進 trashUndoSync（hook 經 trashSync.captured 呼叫）
+    expect(surface).toContain('trashSync.captured(');
+    expect(readFileSync(new URL('./trashUndoSync.ts', import.meta.url), 'utf8')).toContain(
+      'tracker.rememberAutoTrash',
+    );
     expect(surface).toContain('trashCapture.clear()');
 
     // replaceRef.current 區段不得出現 process(／noteLarge／setDirty

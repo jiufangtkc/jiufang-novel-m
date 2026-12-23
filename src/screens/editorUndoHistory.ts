@@ -23,6 +23,33 @@ export interface UndoEntry {
   uncounted?: true;
   /** 這一步是「用成對符號包住既有文字」：undo／redo 時要告訴刪稿收集與字數統計，整段字還在，只是多了兩個符號。 */
   wrap?: { left: string; right: string };
+  /**
+   * WO-178：這一步的改動曾自動收進刪稿暫存。記下暫存項目與當時從今日字數排除的字數，
+   * 復原這一步時（不論隔多久、中間改過什麼）才能同步撤回暫存並還原字數；重做會重新收進並換成新的識別碼。
+   */
+  trash?: TrashBinding;
+  /**
+   * WO-178 第 2 輪：這一步是「原生復原把前一步的刪稿暫存撤回」。
+   * 之後編輯器復原回到前一步會補回暫存；從那一步重做跨到這一步時，要依紀錄同步撤回補回的暫存（不受 15 秒限制）。
+   */
+  restoresTrash?: true;
+}
+
+/** 重建同一筆刪稿暫存所需的原始內容（不靠前後文 diff 猜測）。 */
+export interface TrashSnapshot {
+  deletedText: string;
+  wordCount: number;
+  beforeAnchor: string;
+  afterAnchor: string;
+  charOffset: number;
+}
+
+export interface TrashBinding {
+  /** 目前對應的暫存項目；null＝這筆暫存已撤回（復原或舊路徑），字數排除也已抵銷。 */
+  itemId: string | null;
+  /** 當時從今日字數排除的字數變化（負數＝刪掉的字）。 */
+  wordDelta: number;
+  snapshot: TrashSnapshot;
 }
 
 export type EditKind = 'insert' | 'delete' | 'break';
@@ -128,8 +155,9 @@ export function createUndoHistory(options: UndoHistoryOptions = {}) {
         return false;
       }
       const at = now();
+      // WO-178：已綁刪稿暫存的那一步不與後續編輯合併，免得合併時新建的 UndoEntry 遺失綁定
       const canMerge =
-        !sealed && kind !== 'break' && kind === lastKind && at - lastAt <= mergeMs && index > 0;
+        !top.trash && !top.restoresTrash && !sealed && kind !== 'break' && kind === lastKind && at - lastAt <= mergeMs && index > 0;
       lastAt = at;
       lastKind = kind;
       sealed = kind === 'break';
@@ -168,6 +196,35 @@ export function createUndoHistory(options: UndoHistoryOptions = {}) {
     peekWrap(direction: 'undo' | 'redo'): { left: string; right: string } | null {
       const step = direction === 'undo' ? entries[index] : entries[index + 1];
       return step?.wrap ?? null;
+    },
+    /** WO-178：把剛自動收進刪稿暫存的項目綁在目前這一步（字要對得上才綁，避免綁到別步）。 */
+    bindTrash(text: string, binding: TrashBinding) {
+      const top = index >= 0 ? entries[index] : null;
+      if (top && top.text === text) top.trash = { ...binding, snapshot: { ...binding.snapshot } };
+    },
+    /** WO-178：舊撤回路徑撤回了某筆暫存時，解除所有綁著它的紀錄（只改 itemId，保留重做用的內容）。 */
+    releaseTrash(itemId: string): boolean {
+      let released = false;
+      for (const entry of entries) {
+        if (entry.trash?.itemId === itemId) {
+          entry.trash.itemId = null;
+          released = true;
+        }
+      }
+      return released;
+    },
+    /** WO-178：把目前這一步標成「撤回了前一步的刪稿暫存」（原生復原救回正文後呼叫）。 */
+    markRestoresTrash() {
+      const top = index >= 0 ? entries[index] : null;
+      if (top) top.restoresTrash = true;
+    },
+    /** WO-178：下一次 redo 要抵達的那一步，是不是「撤回前一步刪稿暫存」的那一步；要在呼叫 redo 之前問。 */
+    peekRestoresTrash(): boolean {
+      return Boolean(entries[index + 1]?.restoresTrash);
+    },
+    /** WO-178：目前這一步的前一步正文（重建暫存時當作刪前原文）；沒有就回 null。 */
+    previousText(): string | null {
+      return index > 0 ? entries[index - 1].text : null;
     },
     /** 往前一步；沒有就回 null。 */
     undo(): UndoEntry | null {
