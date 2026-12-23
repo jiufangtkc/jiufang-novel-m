@@ -56,6 +56,8 @@ export interface TrashCaptureTracker {
   }) => TrashEditOutcome;
   rememberAutoTrash: (itemId: string, chapterId: string, payload: TrashCapturePayload) => void;
   getLastAutoTrash: () => LastAutoTrash | null;
+  /** WO-178：這筆暫存已由別的路徑撤回；若最近一筆正是它就忘掉，免得舊路徑再撤回一次。 */
+  forget: (itemId: string) => void;
   clear: () => void;
 }
 
@@ -165,6 +167,10 @@ export function createTrashCaptureTracker(): TrashCaptureTracker {
 
     getLastAutoTrash() {
       return lastAutoTrash;
+    },
+
+    forget(itemId) {
+      if (lastAutoTrash?.itemId === itemId) lastAutoTrash = null;
     },
 
     clear() {

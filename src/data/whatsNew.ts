@@ -12,6 +12,13 @@ export interface ReleaseNote {
 }
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
+  // WO-178（九方 2026-12-23 14:46 核准）
+  {
+    version: '0.25.1',
+    items: [
+      '修正刪除大段正文後按復原時，刪稿暫存有時沒跟著撤回、讓今日字數被影響的問題。',
+    ],
+  },
   // WO-177（九方 2026-12-22 15:27 核准）
   {
     version: '0.25.0',

@@ -10,6 +10,7 @@ import { createIdleGate, IDLE_MS } from './idleGate';
 import { classifyTextDelta, type TextChangeSource, type TextDelta } from '../domain/writingLog';
 import { textForBoundChapter } from './chapterSurface';
 import { createTrashCaptureTracker, type TrashCapturePayload } from './trashCapture';
+import { createTrashUndoSync } from './trashUndoSync';
 import { insertSymbolInto, type InsertSymbolResult } from './symbolInsert';
 import { createWrapTracker } from './symbolWrap';
 import { classifyEdit, createUndoHistory, type EditKind } from '../screens/editorUndoHistory';
@@ -164,6 +165,18 @@ export function useWritingSurface({
       syncHistoryState();
     };
     let pendingUncountedDelta = 0;
+    // WO-178：刪稿暫存與復原紀錄的單一事實來源（兩條撤回路徑都經過它，同一筆最多撤回／抵銷一次）
+    const trashSync = createTrashUndoSync({
+      history,
+      tracker: trashCapture,
+      chapterId,
+      capture: (payload) => onTrashCaptureRef.current?.(payload) ?? null,
+      remove: (itemId) => onTrashUndoRef.current?.(itemId),
+      addExcluded: (delta) => {
+        pendingUncountedDelta += delta;
+      },
+      now: () => Date.now(),
+    });
     const gate = createIdleGate(IDLE_MS);
     const consumePendingUncountedDelta = (cancelIdle = false) => {
       const excludedWordDelta = pendingUncountedDelta;
@@ -257,16 +270,10 @@ export function useWritingSurface({
       mark();
       if (delta.largeInsert || delta.largeDelete) noteLarge(delta);
       if (trashOutcome.kind === 'undo') {
-        if (prevAutoTrash && prevAutoTrash.itemId === trashOutcome.itemId) {
-          pendingUncountedDelta -= prevAutoTrash.deletionWordDelta;
-        }
-        onTrashUndoRef.current?.(trashOutcome.itemId);
+        trashSync.legacyUndone(trashOutcome.itemId, prevAutoTrash);
       } else if (trashOutcome.kind === 'capture') {
         const capturedId = onTrashCaptureRef.current?.(trashOutcome.payload) ?? null;
-        if (capturedId) {
-          pendingUncountedDelta += trashOutcome.payload.deletionWordDelta;
-          trashCapture.rememberAutoTrash(capturedId, chapterId, trashOutcome.payload);
-        }
+        if (capturedId) trashSync.captured(next, capturedId, trashOutcome.payload);
       }
       setDirty(true);
     };
@@ -375,6 +382,8 @@ export function useWritingSurface({
       // 原本那次改動就不計入今日字數（版本還原等）：復原與重做照同一個規則，和 replaceRef 的做法一樣。
       const uncounted = history.peekUncounted(direction);
       const stepWrap = history.peekWrap(direction);
+      // WO-178：離開的這一步若綁著刪稿暫存（復原，或重做跨進原生復原撤回暫存那一步），確定真的有得走再撤回
+      const departing = trashSync.departing(direction);
       const textBefore = textarea.value;
       const entry = direction === 'undo' ? history.undo() : history.redo();
       if (!entry) return 'empty';
@@ -410,8 +419,16 @@ export function useWritingSurface({
         // undo 把剛打的字或貼的字拿掉，不當成「刪掉一大段」收進刪稿暫存（redo 還拿得回來）；
         // 刪稿自動撤回的判斷照舊（它在這之前比對）。
         // redo 是真的把一段字再刪掉，照一般刪除處理，大段刪除仍會自動收進刪稿暫存，不會憑空消失。
+        // WO-178：以復原紀錄上的綁定為準撤回暫存與字數（復原離開綁定步驟，或重做跨進「原生復原撤回暫存」的那一步）；
+        // 同步忘掉追蹤器的「最近一筆」，舊路徑不會再撤回一次
+        trashSync.retract(departing);
+        // 抵達的那一步原本收過暫存、現在不在（重做，或復原回到刪除之後）：不靠前後文 diff 猜，
+        // 暫停自動收集，走完後用綁定記下的原文重建同一段暫存
+        const recreate = trashSync.needsRecreate();
         if (direction === 'undo') {
           trashCapture.noteHistoryUndo();
+          trashCapture.suppressNextCapture();
+        } else if (recreate) {
           trashCapture.suppressNextCapture();
         }
         try {
@@ -421,6 +438,7 @@ export function useWritingSurface({
           trashCapture.releaseSuppress();
           applyingHistory = false;
         }
+        if (recreate) trashSync.recreate(entry.text);
         scheduleFlush();
       }
       reveal.request('force');
