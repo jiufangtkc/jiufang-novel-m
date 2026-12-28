@@ -3941,6 +3941,25 @@ html[data-pointer="mouse"] .cards-subcard-button {
 
 
 
+/* WO-180：日日寫文章放進稿子失敗／接收開關關閉時，一直留著的提示條（有按鈕，不會自己消失） */
+.daily-write-notice {
+  position: fixed;
+  left: 12px;
+  right: 12px;
+  bottom: 16px;
+  z-index: 60;
+  max-width: 560px;
+  margin: 0 auto;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18);
+}
+.daily-write-notice p { margin: 0 0 10px; line-height: 1.6; }
+.daily-write-notice-actions { display: flex; gap: 8px; justify-content: flex-end; }
+
 /* WO-98：寫作頁頁首「好幾天沒存檔」提醒。只在有提醒時把頁首折成兩列，提醒獨佔第二列，
    不蓋正文、不擠掉原本的按鈕；專注模式與手機橫拿收起頁首時，整個頁首（含提醒）一起隱藏。 */
 .editor .topbar.has-save-reminder {
