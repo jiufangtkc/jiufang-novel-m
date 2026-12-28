@@ -243,9 +243,9 @@ describe('WO-145 尋書與書名', () => {
 
 describe('WO-145 目錄短句', () => {
   it('沒有略過只寫新增；有略過才寫略過；不寫 0 字篇', () => {
-    expect(dailyWriteArrivalToast(3, 0)).toBe('已從日日寫收到：新增3章。');
-    expect(dailyWriteArrivalToast(2, 1)).toBe('已從日日寫收到：新增2章，略過1篇沒有改過。');
-    expect(dailyWriteArrivalToast(0, 2)).toBe('已從日日寫收到：新增0章，略過2篇沒有改過。');
+    expect(dailyWriteArrivalToast(3, 0)).toBe('已放進「來自日日寫」：新增 3 章');
+    expect(dailyWriteArrivalToast(2, 1)).toBe('已放進「來自日日寫」：新增 2 章，略過 1 篇沒改過的');
+    expect(dailyWriteArrivalToast(0, 2)).toBe('這次沒有新增章，傳來的文章之前都已經放進「來自日日寫」了');
     expect(dailyWriteArrivalToast(1, 0)).not.toContain('空白');
   });
 });

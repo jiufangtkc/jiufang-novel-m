@@ -41,6 +41,7 @@ function setup(inbox: InboxStore = createMemoryInbox(), selfOrigin = SELF) {
     selfOrigin,
     inbox,
     now: () => NOW,
+    isReceiveEnabled: () => true,
     reply: (origin, message) => replies.push({ origin, message }),
     onUi: (ui) => uis.push(ui),
   });
@@ -95,6 +96,7 @@ describe('WO-145 接收握手', () => {
       selfOrigin: SELF,
       inbox,
       now: () => NOW,
+    isReceiveEnabled: () => true,
       reply: (origin, message) => {
         origins.push(origin);
         order.push('reply');
