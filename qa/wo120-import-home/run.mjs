@@ -6,7 +6,7 @@
  *  1. 各寬度的首頁（WO-156 起：兩顆主按鈕＋小字連結「或從文字檔匯入」）：順序、文字完整（不被切掉）、不超出視窗左右、有換行時仍整顆在畫面內。
  *  2. 新開假稿後，檔案頁沒有「匯入文字檔」按鈕，並記錄分組標題現況（標題已改為「匯出」）。
  *  3. 沒匯入過的假稿：統計頁沒有匯入說明與「匯入次數」，紀錄卡沒有「這天從文字檔匯入」「大量刪除」。
- *  4. 首頁按小字連結「或從文字檔匯入」（data-testid="import-text-file"）選假 .txt：直接開成新稿子；新稿統計頁有一整句、紀錄卡有匯入日一行、沒有次數與大量刪除。
+ *  4. 首頁按小字連結「或從文字檔匯入」（data-testid="import-text-file"）選假 .txt：直接開成新稿子；新稿統計頁有一整句、日頁籤顯示匯入次數、沒有大量刪除。
  *
  * 環境變數：BASE（預設 http://127.0.0.1:4199）、PLAYWRIGHT_MODULE、CHROMIUM_PATH、QA_DIR、SHOT_DIR、RUN_LABEL。
  * 有任何斷言失敗，結束碼為 1。
@@ -164,9 +164,10 @@ async function main() {
 
     await p2.goto(`${BASE}/p/${importedId}/logs`, { waitUntil: 'domcontentloaded' });
     await p2.waitForSelector('[data-testid="logs-screen"]', { timeout: 15000 });
+    await p2.getByRole('button', { name: '日', exact: true }).click();
     const logsText = await p2.locator('[data-testid="logs-screen"]').innerText();
-    rec('紀錄頁（有匯入）', '匯入日有「這天從文字檔匯入」且只一行', (logsText.match(/這天從文字檔匯入/g) || []).length === 1, '1 行', (logsText.match(/這天從文字檔匯入/g) || []).length);
-    rec('紀錄頁（有匯入）', '沒有「匯入 N 次」與「大量刪除」', !/匯入[\s　]*\d+\s*次|大量刪除/.test(logsText), '不含', /匯入[\s　]*\d+\s*次|大量刪除/.test(logsText) ? '含' : '不含');
+    rec('紀錄頁（有匯入）', '匯入日顯示實際次數', logsText.includes('匯入 1 次'), '匯入 1 次', logsText.match(/匯入 \d+ 次/)?.[0]);
+    rec('紀錄頁（有匯入）', '不列出大量刪除', !logsText.includes('大量刪除'), '不含', logsText.includes('大量刪除') ? '含' : '不含');
     await p2.screenshot({ path: path.join(SHOT_DIR, '紀錄頁-有匯入.png'), fullPage: true });
     await ctx2.close();
   } finally {

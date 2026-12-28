@@ -18,7 +18,7 @@ import {
 import { LayoutProvider, type LayoutMode } from '../layout';
 import { SampleProvider, useSample } from '../state/sampleStore';
 import { FilesScreen } from './FilesScreen';
-import { LogsScreen } from './LogsScreen';
+import { DailyLogs, LogsScreen } from './LogsScreen';
 import { StatsScreen } from './StatsScreen';
 import { demoFixtureState } from '../state/testing/sampleFixture';
 
@@ -76,11 +76,50 @@ function renderWithLayout(
 const SIMPLIFIED = /[导汇备录档开关写]/;
 
 describe('WO-60／WO-120 畫面驗收測試', () => {
-  it('WO-120：紀錄頁沒有匯入事件時，不含「大量貼上」「大量刪除」、匯入次數與匯入日那一行，也沒有「準備中」', () => {
+  it('詳細紀錄預設顯示八週，手機與寬版都有字數、寫作時間及每日入口', () => {
+    for (const mode of ['phone-portrait', 'wide'] as const) {
+      const html = renderWithLayout(createElement(LogsScreen), '/p/:projectId/logs', '/p/fog/logs', mode);
+      expect(html).toContain('aria-pressed="true">週');
+      expect(html).toContain('>月</button>');
+      expect(html).toContain('>日</button>');
+      expect(html).toContain('寫作時間');
+      expect(html.match(/aria-label="查看 [0-9]/g)).toHaveLength(8);
+    }
+  });
+
+  it('舊寫作日展開後保留每日總計，不推算章節和時段，匯入、匯出按時間列出', () => {
+    const base = demoFixtureState(new Date(), { withDemoStats: true });
+    const row = { ...base.logs[0]!, word_count: 123, duration: 5400 };
+    const event = { dayKey: row.date, atMs: Date.parse('2026-12-16T02:40:00Z') };
+    const state = withFogImportEvents({ ...base, logs: [row] }, {
+      b: { ...event, atMs: event.atMs + 445 * 60_000 },
+      a: event,
+    });
+    state.exportEvents = { events: { c: event }, byProject: { fog: ['c'] }, byFile: {} };
+    const renderDay = () => renderWithLayout(createElement(DailyLogs), '/p/:projectId/logs', '/p/fog/logs', 'wide', state);
+    const html = renderDay();
+    expect(html).toContain('舊紀錄僅有每日總計');
+    expect(html).toContain('123 字');
+    expect(html).toContain('1 小時 30 分');
+    expect(html).not.toContain('分 0 次寫');
+    expect(html).toContain('匯入 2 次　10:40、18:05');
+    expect(html).toContain('匯出 1 次　10:40');
+    state.logs = [{ ...row, details: {
+      chapters: [{ title: '【範例】第一章', id: 'a', words: 123 }],
+      sessions: [{ start: event.atMs, end: event.atMs + 60_000 }],
+    } }];
+    const updated = renderDay();
+    expect(updated).toContain('【範例】第一章');
+    expect(updated).toContain('+123 字');
+    expect(updated).toContain('10:40 ～ 10:41');
+    expect(updated).not.toContain('舊紀錄僅有每日總計');
+  });
+
+  it('WO-181：每日清單照實顯示零次，不列出大量貼上與刪除', () => {
     // 即使 delete_large_count 非零，也不顯示（資料保留，只是畫面不列）
     const base = demoFixtureState(new Date(), { withDemoStats: true });
     const html = renderWithLayout(
-      createElement(LogsScreen),
+      createElement(DailyLogs),
       '/p/:projectId/logs',
       '/p/fog/logs',
       'phone-portrait',
@@ -93,17 +132,15 @@ describe('WO-60／WO-120 畫面驗收測試', () => {
     expect(html).not.toContain('大量刪除');
     expect(html).not.toContain(LOG_IMPORTED_DAY_NOTE);
     expect(html).not.toContain('log-import-row');
-    expect(html).not.toMatch(/匯入[\s　]*[\d—]+\s*次/);
-    // 不顯示匯出次數
-    expect(html).not.toMatch(/匯出[\s　]*[\d—]+\s*次/);
-    expect(html).not.toContain('log-export-row');
+    expect(html).toContain('匯入 0 次');
+    expect(html).toContain('匯出 0 次');
     expect(html).not.toContain('準備中');
     expect(html).not.toContain('is-preparing');
     expect(html).not.toContain('log-metric-preparing');
     expect(html).not.toMatch(SIMPLIFIED);
   });
 
-  it('WO-120：紀錄卡只有匯入那一天多「這天從文字檔匯入」；同日多筆只顯示一行；沒有次數與大量刪除', () => {
+  it('WO-181：同一天匯入三次，其他日為零', () => {
     const base = demoFixtureState(new Date(), { withDemoStats: true });
     const importDay = base.logs[0]!.date;
     const otherDay = base.logs[1]!.date;
@@ -117,25 +154,21 @@ describe('WO-60／WO-120 畫面驗收測試', () => {
       },
       { largeDelete: 4 },
     );
-    const html = renderWithLayout(createElement(LogsScreen), '/p/:projectId/logs', '/p/fog/logs', 'phone-portrait', state);
+    const html = renderWithLayout(createElement(DailyLogs), '/p/:projectId/logs', '/p/fog/logs', 'phone-portrait', state);
     const card = (day: string) =>
       html.match(new RegExp(`<li class="log-card" data-testid="log-card-${day}">.*?</li>`))?.[0] ?? '';
-    expect(card(importDay)).toContain('這天從文字檔匯入');
-    expect(card(importDay).split('這天從文字檔匯入').length - 1).toBe(1);
-    expect(card(otherDay)).not.toBe('');
-    expect(card(otherDay)).not.toContain('這天從文字檔匯入');
-    expect(html.split('這天從文字檔匯入').length - 1).toBe(1);
-    expect(html).not.toMatch(/匯入[\s　]*\d+\s*次/);
+    expect(card(importDay)).toContain('匯入 3 次');
+    expect(card(otherDay)).toContain('匯入 0 次');
     expect(html).not.toContain('大量刪除');
   });
 
-  it('WO-120：只有匯入事件、沒有寫作紀錄列的日子仍有卡片，並顯示匯入那一行', () => {
+  it('WO-181：只有匯入事件的日子仍有卡片與次數', () => {
     const base = demoFixtureState(new Date(), { withDemoStats: true });
     expect(base.logs.map((log) => log.date)).not.toContain('2020-02-03');
     const state = withFogImportEvents(base, { x: { dayKey: '2020-02-03', atMs: 5 } });
-    const html = renderWithLayout(createElement(LogsScreen), '/p/:projectId/logs', '/p/fog/logs', 'phone-portrait', state);
+    const html = renderWithLayout(createElement(DailyLogs), '/p/:projectId/logs', '/p/fog/logs', 'phone-portrait', state);
     const card = html.match(/<li class="log-card" data-testid="log-card-2020-02-03">.*?<\/li>/)?.[0] ?? '';
-    expect(card).toContain('這天從文字檔匯入');
+    expect(card).toContain('匯入 1 次');
   });
 
   it('WO-120：統計頁沒有匯入事件時，整組（標題、次數、說明句）都不出現，也沒有匯出列與「準備中」', () => {
@@ -230,9 +263,9 @@ describe('WO-60／WO-120 畫面驗收測試', () => {
     const stats = renderWithLayout(createElement(StatsScreen), '/p/:projectId/stats', '/p/fog/stats', 'wide', state);
     expect(stats).not.toContain('從文字檔匯入');
     expect(stats).not.toContain('stats-import-export');
-    const logs = renderWithLayout(createElement(LogsScreen), '/p/:projectId/logs', '/p/fog/logs', 'phone-portrait', state);
+    const logs = renderWithLayout(createElement(DailyLogs), '/p/:projectId/logs', '/p/fog/logs', 'phone-portrait', state);
     expect(logs).not.toContain('從文字檔匯入');
-    expect(logs).not.toMatch(/匯出[\s　]*[\d—]+\s*次/);
+    expect(logs).toContain('匯出 1 次');
   });
 
   it('WO-60／WO-120：寬版統計頁雙欄並排，右欄並排寫作過程紀錄（沒有次數字樣）', () => {

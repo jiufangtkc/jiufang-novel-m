@@ -15,7 +15,7 @@ import { openMemoryDb } from '../db/wasmDb';
 import { LayoutProvider } from '../layout';
 import { FilesScreen } from '../screens/FilesScreen';
 import { HomeScreen } from '../screens/HomeScreen';
-import { LogsScreen } from '../screens/LogsScreen';
+import { DailyLogs } from '../screens/LogsScreen';
 import { StatsScreen } from '../screens/StatsScreen';
 import { DEVICE_SAVE_RECORD_KEY, fingerprintBytes, rememberExportedFile } from './deviceSaveRecord';
 import { IMPORT_EVENTS_KEY, countImportEvents, importCountOf, importCountOn, readImportEvents } from './importEvents';
@@ -391,6 +391,8 @@ describe('WO-99 匯入次數（九方 15:39 補充）', () => {
     const { state, outcome } = await importText(createState(NOW), '一次.txt', utf8('第一章\n內容'));
     const id = importedId(outcome);
     const opened = reduce(state, { type: 'focus-project', id });
+    expect(opened.logs[0]).toMatchObject({ word_count: 0, duration: 0 });
+    expect(opened.logs[0]?.details).toBeUndefined();
     expect(importCountOf(opened.importEvents, id)).toBe(1);
     expect(importCountOn(opened.importEvents, id, TODAY)).toBe(1);
     expect(totalImportDisplay(opened)).toMatchObject({ importCount: 1, importDisplay: '1', exportCount: 0, exportDisplay: '0' });
@@ -416,12 +418,10 @@ describe('WO-99 匯入次數（九方 15:39 補充）', () => {
     expect(stats).not.toContain('stats-import-count');
     expect(stats).not.toContain('匯入次數');
     expect(stats).not.toContain('stats-export-count');
-    const logs = render(createElement(LogsScreen), '/p/:projectId/logs', `/p/${id}/logs`);
-    // WO-120：紀錄卡不再有「匯入　N 次」，改為匯入日一行
-    expect(logs).toContain('這天從文字檔匯入');
-    expect(logs).not.toContain('匯入\u30001 次');
-    expect(logs).not.toContain('匯出\u30000 次');
-    expect(logs).not.toContain('匯出\u3000— 次');
+    const logs = render(createElement(DailyLogs), '/p/:projectId/logs', `/p/${id}/logs`);
+    expect(logs).toContain('匯入 1 次');
+    expect(logs).toContain('匯出 0 次');
+    expect(logs).toContain('0 字');
     const wide = render(createElement(StatsScreen), '/p/:projectId/stats', `/p/${id}/stats`, 'wide');
     // WO-120：統計頁寬版右欄的紀錄卡同樣只有一行匯入日
     expect(wide).toContain('這天從文字檔匯入');
@@ -513,9 +513,23 @@ describe('WO-99 匯入次數（九方 15:39 補充）', () => {
       nodeId: reopenedProject.nodes[0]!.id,
       text: '正文一，改過。',
     });
-    const resaved = await saveToDb(edited, 'file-a');
+    expect(edited.fileExtras['file-a']!.logs.find((log) => log.date === TODAY)?.word_count).toBe(4);
+    const details = edited.fileExtras['file-a']!.logs.find((log) => log.date === TODAY)?.details;
+    expect(details?.chapters).toEqual([{ id: reopenedProject.nodes[0]!.id, title: '第一章　起', words: 4 }]);
+    expect(details?.sessions).toEqual([{ start: NOW.getTime(), end: NOW.getTime() }]);
+    const resumed = reduce(edited, {
+      type: 'commit-text',
+      projectId: 'file-a',
+      nodeId: reopenedProject.nodes[0]!.id,
+      text: edited.projects.find((project) => project.id === 'file-a')!.nodes[0]!.content + '再寫',
+    });
+    const resaved = await saveToDb(resumed, 'file-a');
     expect(resaved.bytes).not.toEqual(saved.bytes);
     const third = await openDb(createState(new Date()), resaved.bytes, 'file-c');
+    const savedRow = third.fileExtras['file-c']!.logs.find((log) => log.date === TODAY);
+    expect(savedRow?.details?.chapters).toEqual([{ ...details!.chapters[0], words: 6 }]);
+    expect(savedRow?.details?.sessions).toEqual(details?.sessions);
+    expect(savedRow?.word_count).toBe(6);
     expect(importCountOf(third.importEvents, 'file-c')).toBe(1);
     // 原本那份匯入稿仍是 1，裝置上仍只有 1 筆事件
     expect(importCountOf(third.importEvents, id)).toBe(1);

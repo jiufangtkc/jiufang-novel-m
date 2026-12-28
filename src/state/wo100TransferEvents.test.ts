@@ -21,7 +21,7 @@ import {
 } from '../db/transferMeta';
 import { openMemoryDb } from '../db/wasmDb';
 import { LayoutProvider } from '../layout';
-import { LogsScreen } from '../screens/LogsScreen';
+import { DailyLogs } from '../screens/LogsScreen';
 import { StatsScreen } from '../screens/StatsScreen';
 import { fingerprintBytes } from './deviceSaveRecord';
 import {
@@ -142,7 +142,7 @@ function statsDisplay(state: SampleState) {
 }
 
 function render(state: SampleState, screen: 'stats' | 'logs', id: string, mode: 'phone-portrait' | 'wide' = 'phone-portrait'): string {
-  const element = createElement(screen === 'stats' ? StatsScreen : LogsScreen);
+  const element = createElement(screen === 'stats' ? StatsScreen : DailyLogs);
   return renderToStaticMarkup(
     createElement(
       SampleProvider,
@@ -321,8 +321,8 @@ describe('WO-100 核心驗收：清掉瀏覽器本機資料後只靠 .db 重開�
     expect(stats).not.toContain('stats-export-count');
     expect(stats).not.toContain('準備中');
     const logs = render(clean, 'logs', 'file-new-device');
-    expect(dayCard(logs, TODAY)).toContain('這天從文字檔匯入');
-    expect(dayCard(logs, TODAY)).not.toContain('匯出');
+    expect(dayCard(logs, TODAY)).toContain('匯入 1 次');
+    expect(dayCard(logs, TODAY)).toContain('匯出 0 次');
     const wide = render(clean, 'stats', 'file-new-device', 'wide');
     expect(dayCard(wide, TODAY)).toContain('這天從文字檔匯入');
 
@@ -354,8 +354,8 @@ describe('WO-100 日期與隔離', () => {
     expect(state.logs.map((log) => log.date)).toEqual(['2026-11-10']);
     expect(displayLogRows(state, 'file-a').map((row) => row.date)).toEqual(['2026-11-12', '2026-11-10']);
     const html = render(state, 'logs', 'file-a');
-    expect(dayCard(html, '2026-11-12')).toContain('這天從文字檔匯入');
-    expect(dayCard(html, '2026-11-10')).toContain('這天從文字檔匯入');
+    expect(dayCard(html, '2026-11-12')).toContain('匯入 1 次');
+    expect(dayCard(html, '2026-11-10')).toContain('匯入 1 次');
     expect(dayCard(html, '2026-11-13')).toBe('');
 
     // 改每日結束時刻後重存、清本機、重開：事件 dayKey／atMs 原樣，舊紀錄列逐欄不變，沒多寫一列
@@ -672,6 +672,6 @@ describe('WO-100 格式錯誤與匯出預留（稿子狀態層）', () => {
     expect(statsDisplay(state)).toMatchObject({ exportCount: 0, exportDisplay: '0' });
     expect(countImportEvents(projectExportEventsOf(state, imported.id))).toBe(0);
     const html = render(state, 'logs', imported.id);
-    expect(dayCard(html, TODAY)).not.toContain('匯出');
+    expect(dayCard(html, TODAY)).toContain('匯出 0 次');
   });
 });
