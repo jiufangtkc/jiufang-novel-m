@@ -381,6 +381,8 @@ export type CardsViewAction =
   | { type: 'BACK_TO_CARDS' }
   | { type: 'BACK_TO_CATEGORIES' }
   | { type: 'TOGGLE_COLLAPSE'; cardId: string }
+  | { type: 'COLLAPSE_ALL'; cardIds: readonly string[] }
+  | { type: 'EXPAND_ALL'; cardIds: readonly string[] }
   | { type: 'RESET_FOR_PROJECT'; projectId?: string };
 
 export const initialCardsViewState: CardsViewState = {
@@ -438,6 +440,26 @@ export function cardsViewReducer(state: CardsViewState, action: CardsViewAction)
         next.delete(action.cardId);
       } else {
         next.add(action.cardId);
+      }
+      return {
+        ...state,
+        collapsedIds: next,
+      };
+    }
+    case 'COLLAPSE_ALL': {
+      const next = new Set(state.collapsedIds);
+      for (const id of action.cardIds) {
+        next.add(id);
+      }
+      return {
+        ...state,
+        collapsedIds: next,
+      };
+    }
+    case 'EXPAND_ALL': {
+      const next = new Set(state.collapsedIds);
+      for (const id of action.cardIds) {
+        next.delete(id);
       }
       return {
         ...state,
