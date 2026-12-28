@@ -148,3 +148,58 @@ describe('另存時保留沒改到的表', () => {
     expect(again.logs).toEqual(loaded.logs);
   });
 });
+
+describe('WO-181 每日寫作明細', () => {
+  it.each([
+    ['修訂值為 2', 'format_revision = 2'],
+    ['資料損壞', "days_json = '{'"],
+  ])('附加表%s 時，帶有明細仍能儲存正文並保留原表資料', (_, mutation) => {
+    const { db, sql } = openNodeSql();
+    createVersion1(sql);
+    const book = readFileProject(sql);
+    const log = book.logs[0]!;
+    const details = { chapters: [], sessions: [{ start: 1000, end: 2000 }] };
+    writeFileProject(sql, book.info, book.tree, book.cards, [{ ...log, details }]);
+    sql.exec(`UPDATE jiufangm_writing_details_meta SET ${mutation}`);
+    const original = sql.select('SELECT * FROM jiufangm_writing_details_meta');
+
+    book.tree[0]!.content = '【範例】修改後的正文。';
+    const updated = { ...details, sessions: [{ start: 1000, end: 3000 }] };
+    writeFileProject(sql, book.info, book.tree, book.cards, [{ ...log, details: updated }]);
+
+    expect(readFileProject(sql).tree[0]?.content).toBe('【範例】修改後的正文。');
+    expect(sql.select('SELECT * FROM jiufangm_writing_details_meta')).toEqual(original);
+    db.close();
+  });
+
+  it('舊檔開啟與重存保持原表，編輯後明細能隨檔案往返，舊版欄位仍可獨立讀取', () => {
+    const { db, sql } = openNodeSql();
+    createVersion1(sql);
+    applyMigrations(sql);
+    const schema = () => sql.select("SELECT sql FROM sqlite_master WHERE name = 'writing_logs'");
+    const before = schema();
+    const book = readFileProject(sql);
+    const log = book.logs[0]!;
+    expect(log.details).toBeUndefined();
+    writeFileProject(sql, book.info, book.tree, book.cards, book.logs);
+    expect(sql.select("SELECT name FROM sqlite_master WHERE name LIKE '%writing_details%'")).toEqual([]);
+    const details = {
+      chapters: [{ id: 'a', title: '【範例】第一章', words: 2 }],
+      sessions: [{ start: 1000, end: 2000 }],
+      partial: true,
+    };
+    writeFileProject(sql, book.info, book.tree, book.cards, [{ ...log, details }]);
+    expect(schema()).toEqual(before);
+    expect(sql.select('SELECT date, word_count, duration FROM writing_logs')).toEqual([
+      { date: log.date, word_count: log.word_count, duration: log.duration },
+    ]);
+    expect(readFileProject(sql).logs).toEqual([{ ...log, details }]);
+    writeFileProject(sql, book.info, book.tree, book.cards, book.logs);
+    expect(readFileProject(sql).logs[0]?.details).toEqual(details);
+    sql.exec('UPDATE jiufangm_writing_details_meta SET format_revision = 2');
+    expect(readFileProject(sql).logs).toEqual(book.logs);
+    writeFileProject(sql, book.info, book.tree, book.cards, book.logs);
+    expect(sql.select('SELECT format_revision FROM jiufangm_writing_details_meta')).toEqual([{ format_revision: 2 }]);
+    db.close();
+  });
+});

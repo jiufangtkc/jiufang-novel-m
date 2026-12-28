@@ -1,0 +1,113 @@
+.writing-history {
+  max-width: 860px;
+  margin: auto;
+  font-variant-numeric: tabular-nums;
+}
+.writing-history button {
+  background: transparent;
+  color: inherit;
+  border: 0;
+  font-size: inherit;
+  min-height: 44px;
+  padding: 0;
+}
+.writing-history button:hover { background: var(--hover); }
+.writing-history button:disabled { opacity: .35; }
+.writing-switch {
+  display: flex;
+  background: var(--button-bg);
+  border-radius: 10px;
+  padding: 3px;
+}
+.writing-switch button {
+  flex: 1;
+  padding: 0 10px;
+  white-space: nowrap;
+  border-radius: 8px;
+  font-weight: 600;
+}
+.writing-switch button[aria-pressed="true"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+  box-shadow: 0 1px 4px #0002;
+}
+.writing-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.writing-range { margin: 6px 0; font-size: 14px; }
+.writing-range button { width: 44px; font-size: 26px; }
+.writing-chart, .writing-details { padding: 14px; }
+.writing-chart .writing-line { flex-wrap: wrap; }
+.writing-history h2 { margin: 0; font-size: 17px; }
+.writing-chart .writing-switch { font-size: 13px; }
+.writing-bars {
+  display: flex;
+  margin: 16px -10px 0;
+  background: repeating-linear-gradient(to top, transparent 0 27px, var(--border) 27px 28px) bottom 28px left / 100% 112px no-repeat;
+}
+.writing-bars button {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  min-height: 162px;
+}
+.writing-bars span {
+  background: var(--accent);
+  width: 54%;
+  border-radius: 5px 5px 0 0;
+}
+.writing-bars small { font-size: clamp(10px, 2.85vw, 14px); line-height: 24px; overflow-wrap: anywhere; }
+.writing-bars small:last-child { line-height: 28px; }
+.writing-history .writing-total {
+  background: var(--panel);
+  display: grid;
+  grid-template-columns: 1.25fr 1fr 1.3fr .6fr;
+  align-items: center;
+  padding: 10px;
+  gap: 6px;
+  font-size: 14px;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.writing-total strong { text-align: left; }
+.writing-days .log-card { display: block; padding: 0; }
+.writing-days .log-card button {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  width: 100%;
+  padding: 12px;
+  text-align: left;
+  border-radius: 8px;
+}
+.writing-days button[aria-expanded="true"] { background: var(--accent-soft); }
+.writing-details { font-size: 15px; overflow-wrap: anywhere; }
+.writing-details h3 { font-size: 16px; border-top: 1px solid var(--border); padding-top: 14px; }
+.writing-details b { flex-shrink: 0; color: var(--accent); }
+.writing-details .writing-line { margin-bottom: 8px; }
+.wide-days {
+  display: grid;
+  grid-template-columns: 2fr 3fr;
+  gap: 20px;
+  align-items: start;
+}
+.wide-days .writing-details {
+  position: sticky;
+  top: 0;
+  margin-top: 12px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.writing-history .writing-back { color: var(--accent); }
+.writing-days button span { overflow-wrap: anywhere; }
+@media (max-width: 380px) {
+  .writing-history .writing-total { grid-template-columns: 1fr 1fr; }
+  .writing-total span:nth-child(3) { text-align: left; }
+}

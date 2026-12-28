@@ -21,7 +21,7 @@ import {
 import { openMemoryDb } from '../db/wasmDb';
 import { fakeBookNodes, docxParagraphs, unzip, FAKE_CLICK_ORDER } from '../domain/testing/wo103FakeBook';
 import { LayoutProvider } from '../layout';
-import { LogsScreen } from '../screens/LogsScreen';
+import { DailyLogs } from '../screens/LogsScreen';
 import { StatsScreen } from '../screens/StatsScreen';
 import { fingerprintBytes } from './deviceSaveRecord';
 import { EXPORT_EVENTS_KEY, IMPORT_EVENTS_KEY, countImportEvents, countImportEventsOn, readExportEvents } from './importEvents';
@@ -130,7 +130,7 @@ const total = (state: SampleState, id = DRAFT_ID) => countImportEvents(projectEx
 const onDay = (state: SampleState, day: string, id = DRAFT_ID) => countImportEventsOn(projectExportEventsOf(state, id), day);
 
 function render(state: SampleState, screen: 'stats' | 'logs', id: string, mode: 'phone-portrait' | 'wide' = 'phone-portrait'): string {
-  const element = createElement(screen === 'stats' ? StatsScreen : LogsScreen);
+  const element = createElement(screen === 'stats' ? StatsScreen : DailyLogs);
   return renderToStaticMarkup(
     createElement(
       SampleProvider,
@@ -574,12 +574,9 @@ describe('WO-103 寫作日、稿子對應與紀錄卡', () => {
     expect(state.logs.some((log) => log.date === yKey)).toBe(false); // 只供顯示，不寫回紀錄
 
     const logs = render(state, 'logs', DRAFT_ID);
-    // WO-113：畫面只顯示匯入次數，匯出事件仍在檔內（下方領域層斷言）。
-    expect(dayCard(logs, yKey)).not.toContain('匯出');
-    // WO-120：只有匯出的日子不會被當成匯入日，也沒有任何次數字樣。
-    expect(dayCard(logs, yKey)).not.toContain('匯入');
-    expect(dayCard(logs, yKey)).not.toContain('次');
-    expect(dayCard(logs, TODAY)).not.toContain('匯出');
+    expect(dayCard(logs, yKey)).toContain('匯出 1 次');
+    expect(dayCard(logs, yKey)).toContain('匯入 0 次');
+    expect(dayCard(logs, TODAY)).toContain('匯出 2 次');
     expect(logs).not.toContain('準備中');
     const stats = render(state, 'stats', DRAFT_ID);
     expect(stats).not.toContain('stats-export-count');

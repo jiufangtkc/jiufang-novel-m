@@ -364,8 +364,12 @@ describe('WO-170 匯入的字不算今日字數、不傳日日寫', () => {
     const before = todayWords(h);
     runImport(h, { kind: 'merge', text: '字'.repeat(3000) });
     expect(todayWords(h)).toBe(before);
+    expect(h.state.logsById[BOOK]?.some((row) => row.details) ?? false).toBe(false);
     const merged = project(h).nodes[0]!.content!;
     h.state = reduce(h.state, { type: 'commit-text', projectId: BOOK, nodeId: 'only', text: `${merged}新打五個字` });
+    expect(h.state.logsById[BOOK]?.find((row) => row.details)?.details?.chapters).toEqual([
+      { id: 'only', title: '單篇', words: 5 },
+    ]);
     expect(todayWords(h) - before).toBeLessThan(20);
     expect(todayWords(h) - before).toBeGreaterThan(0);
     undo(h);

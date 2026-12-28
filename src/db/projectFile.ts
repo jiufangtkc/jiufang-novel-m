@@ -1,3 +1,4 @@
+import { writingDetailsByDay, writeWritingDetails } from './writingDetailsMeta';
 import type { ChapterNode } from '../data/demo';
 import { countBookWords } from '../domain/wordCount';
 import type { ProgressCode } from '../domain/labels';
@@ -127,6 +128,7 @@ export interface FileCard {
 }
 
 export interface FileLog {
+  details?: import('../domain/writingHistory').WritingDetails;
   date: string;
   duration: number;
   word_count: number;
@@ -485,6 +487,7 @@ export function readFileProject(sql: Sql): LoadedFile {
     };
   });
 
+  const details = writingDetailsByDay(sql);
   const logs = sql
     .select(
       `SELECT date, duration, word_count, ai_continuation_count, ai_continuation_chars,
@@ -493,6 +496,7 @@ export function readFileProject(sql: Sql): LoadedFile {
     )
     .map((row) => ({
       date: text(row.date),
+      ...(details[text(row.date)] ? { details: details[text(row.date)] } : {}),
       duration: num(row.duration),
       word_count: num(row.word_count),
       ai_continuation_count: num(row.ai_continuation_count),
@@ -1125,6 +1129,7 @@ export function writeFileProject(
     writeChaptersDiff(sql, tree);
     writeCardsDiff(sql, cards);
     writeLogsDiff(sql, logs);
+    writeWritingDetails(sql, logs);
     // WO-128：時間線附加表與正文、卡片在同一筆交易寫入；無時間線資料時懶建立不建表。
     writeTimelineData(sql, cards);
     // WO-100：附加事件與正文同一筆交易；任何一步失敗整筆回復，不會只存到正文。

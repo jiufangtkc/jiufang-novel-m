@@ -5,6 +5,7 @@ import { countWords } from './wordCount';
  * 網頁版不做 AI，但這幾個欄位要留著，日後匯入與另存才不會把電腦版的紀錄弄丟。
  */
 export interface WritingLogRow {
+  details?: import('./writingHistory').WritingDetails;
   id: number;
   /** 寫作日，YYYY-MM-DD */
   date: string;

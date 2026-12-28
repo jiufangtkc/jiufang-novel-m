@@ -1,3 +1,4 @@
+import { recordWriting, type WritingDetails } from '../domain/writingHistory';
 import {
   createContext,
   useCallback,
@@ -1049,6 +1050,7 @@ function bumpFileLog(
 function fileLogsToRows(logs: readonly FileLog[]): WritingLogRow[] {
   return logs.map((log, index) => ({
     id: index + 1,
+    ...(log.details ? { details: log.details } : {}),
     date: log.date,
     duration: log.duration,
     word_count: log.word_count,
@@ -1084,7 +1086,8 @@ function syncFileLog(
   extras: SampleState['fileExtras'],
   project: DemoProject,
   schedule: GoalSchedule,
-  nodeId?: string,
+  nodeId: string,
+  details?: WritingDetails,
 ): SampleState['fileExtras'] {
   if (project.origin !== 'file' || !project.dbKey) return extras;
   const extra = extras[project.dbKey];
@@ -1092,9 +1095,12 @@ function syncFileLog(
   if (!extra || !open) return extras;
   const logs = extra.logs.map((log) => ({ ...log }));
   const found = logs.find((log) => log.date === open.dayKey);
-  if (found) found.word_count = open.wordCount;
-  else {
+  if (found) {
+    found.word_count = open.wordCount;
+    if (details) found.details = details;
+  } else {
     logs.push({
+      ...(details ? { details } : {}),
       date: open.dayKey,
       duration: 0,
       word_count: open.wordCount,
@@ -1216,6 +1222,7 @@ function keepLogs(state: SampleState, logs: WritingLogRow[]): SampleState {
 
 function toFileLogs(logs: readonly WritingLogRow[]): FileLog[] {
   return logs.map((log) => ({
+    ...(log.details ? { details: log.details } : {}),
     date: log.date,
     duration: log.duration,
     word_count: log.word_count,
@@ -2355,13 +2362,23 @@ function reduceBase(state: SampleState, action: Action): SampleState {
       // WO-69：字數只記進被改的那份稿子自己的紀錄，不記到其他稿子或範例書。
       const own = trackingOf(state, project, now);
       const schedule = applyWordDelta(own.schedule, deltaWords, now);
-      const next = storeTracking(state, project, schedule, alignToday(own.logs, schedule));
+      const today = schedule.open!;
+      const previous = own.logs.find((log) => log.date === today.dayKey) ?? emptyWritingLog(0, today.dayKey);
+      // 匯入與不列入今日字數的操作沿用原明細。扣字時沿用每日總計最低為零的規則。
+      const skip = action.countForToday === false || (action.excludedWordDelta && deltaWords === 0);
+      const details = skip
+        ? previous.details
+        : recordWriting(previous, node, Math.max(deltaWords, -previous.word_count), now.getTime());
+      const logs = alignToday(own.logs, schedule).map((log) =>
+        log.date === today.dayKey && details ? { ...log, details } : log,
+      );
+      const next = storeTracking(state, project, schedule, logs);
       const projects = mapProject(next.projects, action.projectId, (current) => ({
         ...current,
         updatedLabel: '剛剛',
         nodes: updateNode(current.nodes, action.nodeId, (item) => ({ ...item, content: action.text })),
       }));
-      const extras = syncFileLog(next.fileExtras, project, schedule, action.nodeId);
+      const extras = syncFileLog(next.fileExtras, project, schedule, action.nodeId, details);
       const withCommit = {
         ...next,
         projects,
