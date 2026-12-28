@@ -1,6 +1,7 @@
 import {
   DAILY_WRITE_FAILED,
   DAILY_WRITE_NO_SPACE,
+  DAILY_WRITE_RECEIVE_OFF,
   DAILY_WRITE_RECEIVED,
   DAILY_WRITE_UNSUPPORTED,
 } from '../copy/dailyWriteCopy';
@@ -20,6 +21,7 @@ import type { InboxStore } from './inbox';
  * - 名單外的訊息完全忽略、不回覆。
  * - 中間批入列後回 ok；最後一批必須等獨立暫存寫入成功才回 ok（message 為「已收到」）。
  * - 過期（sentAt 超過 10 分鐘）或已處理過的 transferId 不寫入。
+ * - WO-180：「接收日日寫傳來的文章」開關關閉時，完全不收、不寫暫存，回 error 讓日日寫保留原文，畫面說明開關目前關閉。
  * - 不帶 importedCount／skippedCount／projectCreated（協定可選，稿子此時還沒寫）。
  */
 
@@ -51,6 +53,8 @@ export interface ReceiverDeps {
   selfOrigin: string;
   inbox: InboxStore;
   now: () => number;
+  /** WO-180：連動設定的接收開關（預設關閉）。每次收到文章才讀，不快取。 */
+  isReceiveEnabled: () => boolean;
   /** 回覆給當次通過檢查的 origin；targetOrigin 絕不用 *。 */
   reply: (targetOrigin: string, message: AckMessage) => void;
   onUi: (ui: ReceiveUi) => void;
@@ -132,6 +136,15 @@ export function createReceiver(deps: ReceiverDeps) {
     }
 
     const { payload } = parsed;
+    // WO-180：開關關閉就不收。回 error（不是 ok），日日寫才不會當成已送達而動到原文。
+    if (!deps.isReceiveEnabled()) {
+      deps.reply(
+        event.origin,
+        ack(payload.transferId, payload.chunkIndex, 'error', DAILY_WRITE_RECEIVE_OFF),
+      );
+      deps.onUi({ kind: 'failed', message: DAILY_WRITE_RECEIVE_OFF });
+      return;
+    }
     const { transferId, chunkIndex, chunkTotal } = payload;
     if (finished.has(transferId)) return;
     if (isStale(payload.sentAt)) return;

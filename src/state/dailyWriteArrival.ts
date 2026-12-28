@@ -1,9 +1,11 @@
 import {
   DAILY_WRITE_PLACE_RETRY,
   DAILY_WRITE_PLACE_RETRY_NO_SPACE,
+  DAILY_WRITE_RECEIVE_OFF,
   dailyWriteArrivalToast,
 } from '../copy/dailyWriteCopy';
 import { applyDailyWriteWorks, type ApplyOutcome } from '../db/dailyWriteApply';
+import { readReceiveDailyWrite } from './dailyWriteLink';
 import type { InboxRecord, InboxStore } from '../receive/inbox';
 
 /**
@@ -22,6 +24,8 @@ export interface DailyWriteArrival {
   /** 目錄上看到的一句話（成功或失敗說明）。 */
   message: string;
   ok: boolean;
+  /** WO-180：因為接收開關關閉而沒放進稿子（不是失敗重試；暫存與日日寫原文都不動）。 */
+  blocked?: boolean;
 }
 
 export function transferIdFromSearch(search: string): string | null {
@@ -41,7 +45,7 @@ function failureMessage(outcome: Extract<ApplyOutcome, { kind: 'failed' }>): str
  * 作家清出空間後重新整理，同一代號就會再放一次，不必回日日寫重傳。
  */
 export function shouldClearTransferParam(result: ProcessResult | null): boolean {
-  return !result || result.kind === 'none' || result.arrival.ok;
+  return !result || result.kind === 'none' || result.arrival.ok || result.arrival.blocked === true;
 }
 
 /** 消化一筆暫存。已套用過、找不到或不是待處理的，回 none（不重複寫）。 */
@@ -49,6 +53,7 @@ export async function processDailyWriteTransfer(
   transferId: string,
   inbox: InboxStore,
   apply: typeof applyDailyWriteWorks = applyDailyWriteWorks,
+  isReceiveEnabled: () => boolean = readReceiveDailyWrite,
 ): Promise<ProcessResult> {
   let record: InboxRecord | null;
   try {
@@ -57,6 +62,14 @@ export async function processDailyWriteTransfer(
     return { kind: 'done', arrival: { projectId: null, ok: false, message: DAILY_WRITE_PLACE_RETRY } };
   }
   if (!record || record.status !== 'pending') return { kind: 'none' };
+
+  // WO-180：連動開關關閉就不放進「來自日日寫」；暫存原樣保留，不誤刪。
+  if (!isReceiveEnabled()) {
+    return {
+      kind: 'done',
+      arrival: { projectId: null, ok: false, blocked: true, message: DAILY_WRITE_RECEIVE_OFF },
+    };
+  }
 
   const outcome = await apply(record.works);
   if (outcome.kind === 'failed') {
@@ -115,6 +128,7 @@ export function takeArrival(
       projectId: typeof parsed.projectId === 'string' ? parsed.projectId : null,
       message: parsed.message,
       ok: parsed.ok,
+      ...(parsed.blocked === true ? { blocked: true } : {}),
     };
   } catch {
     return null;

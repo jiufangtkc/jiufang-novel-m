@@ -20,7 +20,30 @@ import { formatInteger } from '../domain/formatNumber';
 import { HALF_WIDTH_SETTING_TITLE, halfWidthSettingAria } from '../copy/halfWidthCopy';
 import { useLayout } from '../layout';
 import { useHalfWidthReminder } from '../state/halfWidthReminder';
-import { useProject, useSample } from '../state/sampleStore';
+import {
+  LINK_EXPORT_DONE,
+  LINK_EXPORT_EMPTY,
+  LINK_EXPORT_FAILED,
+  LINK_EXPORT_HINT,
+  LINK_EXPORT_TITLE,
+  LINK_RECEIVE_HINT,
+  LINK_RECEIVE_SAVE_FAILED,
+  LINK_RECEIVE_TITLE,
+  LINK_SECTION,
+  LINK_SECTION_HINT,
+  linkReceiveAria,
+} from '../copy/linkCopy';
+import { downloadFile, makeExportFile } from '../db/fileDelivery';
+import {
+  WORD_COUNT_MIME,
+  buildWordCountExport,
+  serializeWordCountExport,
+  wordCountFilename,
+} from '../domain/wordCountExport';
+import { getOrCreateSourceId } from '../state/dailyWriteLink';
+import { useReceiveDailyWrite } from '../state/useReceiveDailyWrite';
+import { loadStoredBooks } from '../db/library';
+import { useProject, useSample, wordCountBooksOf, type SampleState } from '../state/sampleStore';
 import { AppearanceSettings } from './AppearanceSettings';
 import { BookTitleSettingRow, useBookRename } from './bookTitleUi';
 import {
@@ -65,6 +88,43 @@ export function checkGoalSubmit(dailyText: string, bookText: string): GoalSubmit
   return { ok: true, nextDaily, nextBook };
 }
 
+/** WO-180：找出本機暫存裡「來自日日寫」的稿子（有任何日日寫附加表就算，連讀不懂的也排除）。 */
+async function dailyWriteBookKeys(): Promise<Set<string>> {
+  const keys = new Set<string>();
+  for (const book of await loadStoredBooks()) {
+    if (book.dailyWrite && book.dailyWrite.kind !== 'absent') keys.add(book.key);
+  }
+  return keys;
+}
+
+/**
+ * WO-180：匯出寫作字數小檔案（只含日期與字數）。回傳要顯示的提示。
+ * 內容是這個裝置「當日實寫總字數」：所有非「來自日日寫」稿子的同日字數加總，
+ * 不論現在開的是哪一本。讀不到稿子清單時寧可不匯出，也不把日日寫的字數算進去。
+ */
+export async function exportWordCounts(state: SampleState, now: Date = new Date()): Promise<string> {
+  let excluded: Set<string>;
+  try {
+    excluded = await dailyWriteBookKeys();
+  } catch {
+    return LINK_EXPORT_FAILED;
+  }
+  const data = buildWordCountExport({
+    books: wordCountBooksOf(state, excluded, now),
+    dayRolloverHour: state.schedule.dayEndHour,
+    sourceId: getOrCreateSourceId(),
+    exportedAt: now,
+    sourceVersion: APP_VERSION || undefined,
+  });
+  if (!data) return LINK_EXPORT_EMPTY;
+  try {
+    downloadFile(makeExportFile(serializeWordCountExport(data), wordCountFilename(now), WORD_COUNT_MIME));
+    return LINK_EXPORT_DONE;
+  } catch {
+    return LINK_EXPORT_FAILED;
+  }
+}
+
 export function SettingsScreen() {
   const { projectId = '' } = useParams();
   const project = useProject(projectId);
@@ -78,6 +138,7 @@ export function SettingsScreen() {
   const [book, setBook] = useState(String(project?.bookGoal ?? 100000));
   const [error, setError] = useState('');
   const [halfWidthOn, setHalfWidthOn] = useHalfWidthReminder();
+  const [receiveOn, setReceiveOn] = useReceiveDailyWrite();
   const { openWhatsNew } = useWhatsNew();
   const installApp = useInstallApp();
   const channel = currentChannel();
@@ -173,6 +234,41 @@ export function SettingsScreen() {
             <strong>{PRIVACY_TITLE}</strong>
           </span>
         </Link>
+        {/* WO-180：連動設定。所有開關預設關閉，只存在這個裝置，不寫進 .db。 */}
+        <section aria-labelledby="link-heading" data-testid="link-section">
+          <h2 id="link-heading" className="settings-kicker">
+            {LINK_SECTION}
+          </h2>
+          <p className="hint">{LINK_SECTION_HINT}</p>
+          <button
+            type="button"
+            className="setting-row half-width-setting"
+            data-testid="link-receive-setting"
+            aria-label={linkReceiveAria(receiveOn)}
+            onClick={() => {
+              if (!setReceiveOn(!receiveOn)) actions.toast(LINK_RECEIVE_SAVE_FAILED);
+            }}
+          >
+            <span>
+              <strong>{LINK_RECEIVE_TITLE}</strong>
+              <small>{LINK_RECEIVE_HINT}</small>
+            </span>
+            <span className={receiveOn ? 'setting-switch is-on' : 'setting-switch'} aria-hidden="true">
+              <span />
+            </span>
+          </button>
+          <button
+            type="button"
+            className="setting-row"
+            data-testid="link-export-words"
+            onClick={() => void exportWordCounts(state).then((message) => actions.toast(message))}
+          >
+            <span>
+              <strong>{LINK_EXPORT_TITLE}</strong>
+              <small>{LINK_EXPORT_HINT}</small>
+            </span>
+          </button>
+        </section>
         {/* WO-108：關於組。版本只顯示；再看一次先接到過渡空頁，WO-110 取代。 */}
         <section aria-labelledby="about-heading" data-testid="about-section">
           <h2 id="about-heading" className="settings-kicker">

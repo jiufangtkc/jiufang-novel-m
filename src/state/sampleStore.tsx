@@ -1171,6 +1171,26 @@ function trackingOf(
   };
 }
 
+/**
+ * WO-180：本裝置上每一本「真的在寫」的稿子各自的每日實寫字數（範例書不算）。
+ * excludedKeys 是「來自日日寫」稿子的 key（project.id），這些稿子完全不計入。
+ * 只回日期與字數，不含書名、章名或內文。
+ */
+export function wordCountBooksOf(
+  state: SampleState,
+  excludedKeys: ReadonlySet<string>,
+  now: Date = new Date(),
+): Array<Array<{ dayKey: string; wordCount: number }>> {
+  const books: Array<Array<{ dayKey: string; wordCount: number }>> = [];
+  for (const project of state.projects) {
+    if (isSampleBook(project)) continue;
+    if (excludedKeys.has(project.id) || (project.dbKey && excludedKeys.has(project.dbKey))) continue;
+    const { logs } = trackingOf(state, project, now);
+    books.push(logs.map((log) => ({ dayKey: log.date, wordCount: log.word_count })));
+  }
+  return books;
+}
+
 /** WO-69：把某份稿子的結算狀態與紀錄寫回它自己的位置；是目前那份才一併更新畫面用的 schedule／logs。 */
 function storeTracking(
   state: SampleState,
