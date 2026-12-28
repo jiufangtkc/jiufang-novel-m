@@ -543,3 +543,156 @@ html[data-layout="wide"] .cards-wide-view .card-detail-article.is-color-picker-b
   background-color: var(--accent-soft);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 30%, transparent);
 }
+
+/* WO-182：資料集卡片快速篩選、排序與全部展開／收合工具列 */
+.cards-list-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 16px 8px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel);
+  flex-shrink: 0;
+}
+
+.cards-search-box {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.cards-search-input {
+  width: 100%;
+  min-height: var(--hit-size, 44px);
+  padding: 0 44px 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--input-bg);
+  color: var(--text);
+  font-size: 0.95rem;
+  box-sizing: border-box;
+}
+
+.cards-search-input::placeholder {
+  color: var(--muted);
+}
+
+.cards-search-input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+  border-color: var(--accent);
+}
+
+.cards-search-input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.cards-search-clear-btn {
+  position: absolute;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  width: var(--hit-size, 44px);
+  height: var(--hit-size, 44px);
+  min-width: var(--hit-size, 44px);
+  min-height: var(--hit-size, 44px);
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.cards-search-clear-btn:hover {
+  color: var(--text);
+  background: var(--button-hover);
+}
+
+.cards-list-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.cards-sort-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.cards-sort-btn {
+  min-height: var(--hit-size, 44px);
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.85rem;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.cards-sort-btn:hover {
+  color: var(--text);
+  border-color: var(--border-hover);
+  background: var(--button-hover);
+}
+
+.cards-sort-btn.is-active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.cards-bulk-collapse-btn {
+  min-height: var(--hit-size, 44px);
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font-size: 0.85rem;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.cards-bulk-collapse-btn:hover {
+  border-color: var(--border-hover);
+  background: var(--button-hover);
+}
+
+.cards-toolbar-hint {
+  margin: 0;
+  font-size: 0.8rem;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
+.cards-search-empty-clear-btn {
+  min-height: var(--hit-size, 44px);
+  padding: 0 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--accent);
+  font-size: 0.9rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.cards-search-empty-clear-btn:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}

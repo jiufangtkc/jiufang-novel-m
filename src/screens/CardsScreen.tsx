@@ -70,10 +70,37 @@ import {
   cardVisualStyles,
   cardsViewReducer,
   countCardsInCategory,
-  flattenVisibleCards,
   shouldResetForProject,
   type VisibleCardRow,
 } from '../domain/cards';
+import {
+  buildCardListView,
+  collectParentCardIds,
+  getBulkCollapseAction,
+  type CardSortMode,
+} from '../domain/cardListView';
+import {
+  CARDS_COLLAPSE_ALL_ARIA,
+  CARDS_COLLAPSE_ALL_BUTTON,
+  CARDS_EXPAND_ALL_ARIA,
+  CARDS_EXPAND_ALL_BUTTON,
+  CARDS_SEARCH_ARIA,
+  CARDS_SEARCH_CLEAR_ARIA,
+  CARDS_SEARCH_CLEAR_BUTTON,
+  cardsSearchCountLabel,
+  cardsSearchEmptyHint,
+  CARDS_SEARCH_PLACEHOLDER,
+  CARDS_SORT_DEFAULT_LABEL,
+  CARDS_SORT_DRAG_DISABLED_HINT,
+  CARDS_SORT_GROUP_ARIA,
+  CARDS_SORT_NAME_LABEL,
+  CARDS_SORT_RECENT_LABEL,
+} from '../copy/cardListCopy';
+import {
+  readCardListPrefs,
+  touchCardModified,
+  writeCardSortMode,
+} from '../state/cardListPrefs';
 import {
   addCustomCategory,
   CATEGORY_TIMELINE,
@@ -154,6 +181,12 @@ export interface CardsScreenProps {
   initialDeletedCardIds?: readonly string[];
   initialUndoRecord?: DeletedCardRecord | null;
   initialIsOrganizingCategories?: boolean;
+  /** WO-182：測試用初始搜尋關鍵字。 */
+  initialSearchQuery?: string;
+  /** WO-182：測試用初始排序模式。 */
+  initialSortMode?: CardSortMode;
+  /** WO-182：測試用卡片最近修改時間（毫秒）。 */
+  initialCardModifiedAt?: Readonly<Record<string, number>>;
 }
 
 /**
@@ -185,6 +218,9 @@ function CardsScreenBody(props: CardsScreenProps) {
     initialDeletedCardIds = [],
     initialUndoRecord = null,
     initialIsOrganizingCategories = false,
+    initialSearchQuery = '',
+    initialSortMode,
+    initialCardModifiedAt,
   } = props;
   const { projectId = '' } = useParams();
   const navigate = useNavigate();
@@ -194,6 +230,18 @@ function CardsScreenBody(props: CardsScreenProps) {
   const [remembered] = useState(() => (fromProps ? null : readCardsPlace(projectId)));
   // 有還沒按「完成」的暫存就是編輯中
   const hasDraft = (cardId: string | null) => Boolean(cardId && !fromProps && getCardDraft(projectId, cardId));
+  // WO-182：資料集卡片快速篩選、排序與本機修改時間（不寫入 .db）
+  const [cardSearchQuery, setCardSearchQuery] = useState(initialSearchQuery);
+  const [cardSortMode, setCardSortMode] = useState<CardSortMode>(() => {
+    if (initialSortMode !== undefined) return initialSortMode;
+    if (fromProps) return 'default';
+    return readCardListPrefs(projectId).sortMode;
+  });
+  const [cardModifiedAt, setCardModifiedAt] = useState<Record<string, number>>(() => {
+    if (initialCardModifiedAt !== undefined) return { ...initialCardModifiedAt };
+    if (fromProps) return {};
+    return readCardListPrefs(projectId).modifiedAt;
+  });
 
   const [editorMode, setEditorMode] = useState<'preview' | 'edit'>(() =>
     fromProps ? initialEditorMode : hasDraft(remembered?.cardId ?? null) ? 'edit' : 'preview',
@@ -287,6 +335,12 @@ function CardsScreenBody(props: CardsScreenProps) {
     };
   }, [selectedCategoryId]);
 
+  useEffect(() => {
+    if (cardSortMode !== 'default') {
+      dragCleanupRef.current?.();
+    }
+  }, [cardSortMode]);
+
   // 訂閱 IndexedDB 歸檔庫之最近刪除紀錄
   useEffect(() => {
     if (!projectId) return;
@@ -329,6 +383,7 @@ function CardsScreenBody(props: CardsScreenProps) {
   useEffect(() => {
     if (shouldResetForProject(prevProjectIdRef.current, projectId)) {
       prevProjectIdRef.current = projectId;
+      setCardSearchQuery('');
       dispatch({ type: 'RESET_FOR_PROJECT', projectId });
     }
   }, [projectId]);
@@ -435,6 +490,33 @@ function CardsScreenBody(props: CardsScreenProps) {
     ? cards.find((c) => c.id === selectedCardId) ?? null
     : null;
 
+  const recordCardModified = (cardId: string) => {
+    if (!projectId || !cardId) return;
+    if (fromProps) {
+      setCardModifiedAt((prev) => {
+        let maxExisting = 0;
+        for (const value of Object.values(prev)) {
+          if (value > maxExisting) maxExisting = value;
+        }
+        return { ...prev, [cardId]: Math.max(Date.now(), maxExisting + 1) };
+      });
+      return;
+    }
+    const nextPrefs = touchCardModified(projectId, cardId);
+    setCardModifiedAt(nextPrefs.modifiedAt);
+  };
+
+  const handleSortModeChange = (nextMode: CardSortMode) => {
+    setCardSortMode(nextMode);
+    if (!fromProps && projectId) {
+      writeCardSortMode(projectId, nextMode);
+    }
+  };
+
+  const handleClearSearch = () => {
+    setCardSearchQuery('');
+  };
+
   const toggleCollapse = (cardId: string) => {
     dispatch({ type: 'TOGGLE_COLLAPSE', cardId });
   };
@@ -460,6 +542,7 @@ function CardsScreenBody(props: CardsScreenProps) {
     setShowCardMenu(false);
     setShowDeletedCards(false);
     setIsOrganizingCategories(false);
+    setCardSearchQuery('');
     dispatch({ type: 'SELECT_CATEGORY', categoryId });
   };
 
@@ -480,6 +563,7 @@ function CardsScreenBody(props: CardsScreenProps) {
     setShowCardMenu(false);
     setShowDeletedCards(false);
     setIsOrganizingCategories(false);
+    setCardSearchQuery('');
     dispatch({ type: 'BACK_TO_CATEGORIES' });
   };
 
@@ -614,6 +698,7 @@ function CardsScreenBody(props: CardsScreenProps) {
     const newCard = nextCards[nextCards.length - 1];
     if (!newCard) return;
     actions.setCards(projectId, nextCards);
+    recordCardModified(newCard.id);
     openNewCardInEditor(newCard);
   };
 
@@ -625,6 +710,7 @@ function CardsScreenBody(props: CardsScreenProps) {
     const newCard = nextCards[nextCards.length - 1];
     if (!newCard) return;
     actions.setCards(projectId, nextCards);
+    recordCardModified(newCard.id);
     if (collapsedIds.has(parentId)) {
       dispatch({ type: 'TOGGLE_COLLAPSE', cardId: parentId });
     }
@@ -638,6 +724,7 @@ function CardsScreenBody(props: CardsScreenProps) {
     const { cards: nextCards, newCardId } = duplicateCard(rawProjectCards, cardId);
     if (!source || !newCardId) return;
     actions.setCards(projectId, nextCards);
+    recordCardModified(newCardId);
     if (source.parent_id && collapsedIds.has(source.parent_id)) {
       dispatch({ type: 'TOGGLE_COLLAPSE', cardId: source.parent_id });
     }
@@ -709,6 +796,113 @@ function CardsScreenBody(props: CardsScreenProps) {
     );
   };
 
+  // WO-182：依目前分類計算卡片樹、全部展開／收合狀態與篩選／排序後的顯示清單
+  const categoryCardTree = currentCategory ? buildCardTree(cards, currentCategory.id) : [];
+  const categoryCardCount = currentCategory ? countCardsInCategory(cards, currentCategory.id) : 0;
+  const categoryParentIds = collectParentCardIds(categoryCardTree);
+  const bulkCollapseAction = getBulkCollapseAction(categoryParentIds, collapsedIds);
+  const cardListView = buildCardListView(categoryCardTree, {
+    query: cardSearchQuery,
+    sortMode: cardSortMode,
+    collapsedIds,
+    modifiedAt: cardModifiedAt,
+  });
+
+  const handleBulkCollapseToggle = () => {
+    if (!bulkCollapseAction) return;
+    dispatch({
+      type: bulkCollapseAction === 'collapse-all' ? 'COLLAPSE_ALL' : 'EXPAND_ALL',
+      cardIds: categoryParentIds,
+    });
+  };
+
+  const renderCardListToolbar = () => {
+    if (!currentCategory || categoryCardCount === 0) return null;
+    const sortOptions: readonly { mode: CardSortMode; label: string }[] = [
+      { mode: 'default', label: CARDS_SORT_DEFAULT_LABEL },
+      { mode: 'recent', label: CARDS_SORT_RECENT_LABEL },
+      { mode: 'name', label: CARDS_SORT_NAME_LABEL },
+    ];
+    return (
+      <div className="cards-list-toolbar" data-testid="cards-list-toolbar">
+        <div className="cards-search-box" role="search">
+          <input
+            type="search"
+            className="cards-search-input"
+            value={cardSearchQuery}
+            onChange={(e) => setCardSearchQuery(e.target.value)}
+            placeholder={CARDS_SEARCH_PLACEHOLDER}
+            aria-label={CARDS_SEARCH_ARIA}
+            data-testid="cards-search-input"
+          />
+          {cardSearchQuery.length > 0 && (
+            <button
+              type="button"
+              className="cards-search-clear-btn"
+              onClick={handleClearSearch}
+              aria-label={CARDS_SEARCH_CLEAR_ARIA}
+              data-testid="cards-search-clear-btn"
+            >
+              <CloseIcon size={16} />
+            </button>
+          )}
+        </div>
+        <div className="cards-list-controls">
+          <div
+            className="cards-sort-group"
+            role="group"
+            aria-label={CARDS_SORT_GROUP_ARIA}
+            data-testid="cards-sort-group"
+          >
+            {sortOptions.map((opt) => {
+              const isActive = cardSortMode === opt.mode;
+              return (
+                <button
+                  key={opt.mode}
+                  type="button"
+                  className={isActive ? 'cards-sort-btn is-active' : 'cards-sort-btn'}
+                  aria-pressed={isActive}
+                  onClick={() => handleSortModeChange(opt.mode)}
+                  data-testid={`cards-sort-${opt.mode}`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+          {bulkCollapseAction !== null && !cardListView.hasActiveSearch && (
+            <button
+              type="button"
+              className="cards-bulk-collapse-btn"
+              onClick={handleBulkCollapseToggle}
+              aria-label={
+                bulkCollapseAction === 'collapse-all'
+                  ? CARDS_COLLAPSE_ALL_ARIA
+                  : CARDS_EXPAND_ALL_ARIA
+              }
+              data-bulk-action={bulkCollapseAction}
+              data-testid="cards-toggle-expand-all-btn"
+            >
+              {bulkCollapseAction === 'collapse-all'
+                ? CARDS_COLLAPSE_ALL_BUTTON
+                : CARDS_EXPAND_ALL_BUTTON}
+            </button>
+          )}
+        </div>
+        {cardSortMode !== 'default' && (
+          <p className="cards-toolbar-hint" data-testid="cards-sort-drag-hint">
+            {CARDS_SORT_DRAG_DISABLED_HINT}
+          </p>
+        )}
+        {cardListView.hasActiveSearch && cardListView.rows.length > 0 && (
+          <p className="cards-toolbar-hint" role="status" data-testid="cards-search-count">
+            {cardsSearchCountLabel(cardListView.totalMatchCount)}
+          </p>
+        )}
+      </div>
+    );
+  };
+
   const renderCategoryCardsPane = (
     rows: readonly VisibleCardRow[],
     selectedId: string | null,
@@ -719,6 +913,25 @@ function CardsScreenBody(props: CardsScreenProps) {
       </p>
     ) : null;
     if (rows.length === 0) {
+      if (cardListView.hasActiveSearch && categoryCardCount > 0) {
+        return (
+          <>
+            {quickIdeaHint}
+            {deletedNotice}
+            <div className="cards-empty-category-pane" data-testid="cards-search-empty">
+              <p className="empty-note">{cardsSearchEmptyHint(cardSearchQuery.trim())}</p>
+              <button
+                type="button"
+                className="cards-search-empty-clear-btn"
+                onClick={handleClearSearch}
+                data-testid="cards-search-empty-clear-btn"
+              >
+                {CARDS_SEARCH_CLEAR_BUTTON}
+              </button>
+            </div>
+          </>
+        );
+      }
       return (
         <>
           {quickIdeaHint}
@@ -961,6 +1174,8 @@ function CardsScreenBody(props: CardsScreenProps) {
   );
 
   const handleCardPointerDown = (cardId: string, event: React.PointerEvent<HTMLLIElement>) => {
+    // WO-182：非預設排序模式下停用手動拖曳階層，避免破壞既有拖曳整理體驗
+    if (cardSortMode !== 'default') return;
     if (event.pointerType !== 'touch' && event.button !== 0) return;
     const target = event.target;
     if (
@@ -1405,6 +1620,7 @@ function CardsScreenBody(props: CardsScreenProps) {
           if (projectId) {
             // 按「完成」才正式寫回這本書的這張卡片，寫回後清掉暫存
             actions.updateCard(projectId, card.id, patch);
+            recordCardModified(card.id);
             setSavedNotice(savedCardToast(patch.title));
             if (!fromProps) clearCardDraft(projectId, card.id);
           }
@@ -1658,9 +1874,7 @@ function CardsScreenBody(props: CardsScreenProps) {
      版面 ④ 寬版（wide，≥1024）：三層並排（分類｜卡片清單｜卡片內容）
      ========================================================================= */
   if (layoutMode === 'wide') {
-    const listCards = currentCategory
-      ? flattenVisibleCards(buildCardTree(cards, currentCategory.id), collapsedIds)
-      : [];
+    const listCards = currentCategory ? cardListView.rows : [];
 
     return (
       <div className="page cards-page cards-wide-view" data-testid="cards-screen" data-layout="wide">
@@ -1715,6 +1929,7 @@ function CardsScreenBody(props: CardsScreenProps) {
                 )}
               </header>
               {renderTimelineViewSwitch()}
+              {currentCategory && renderCardListToolbar()}
               <div className="scroll-pane" key={`list-${selectedCategoryId ?? ''}`} {...placeMemory.bind('list')}>
                 {currentCategory ? (
                   renderCategoryCardsPane(listCards, selectedCardId)
@@ -1756,9 +1971,7 @@ function CardsScreenBody(props: CardsScreenProps) {
      版面 ③ 中等（medium，600–1023）：兩欄並排（左欄分類、右欄卡片清單/內容）
      ========================================================================= */
   if (layoutMode === 'medium') {
-    const listCards = currentCategory
-      ? flattenVisibleCards(buildCardTree(cards, currentCategory.id), collapsedIds)
-      : [];
+    const listCards = currentCategory ? cardListView.rows : [];
 
     return (
       <div className="page cards-page cards-medium-view" data-testid="cards-screen" data-layout="medium">
@@ -1825,6 +2038,7 @@ function CardsScreenBody(props: CardsScreenProps) {
                 {renderAddCardButton()}
               </header>
               {renderTimelineViewSwitch()}
+              {renderCardListToolbar()}
               <div className="scroll-pane" key={`list-${selectedCategoryId ?? ''}`} {...placeMemory.bind('list')}>
                 {renderCategoryCardsPane(listCards, selectedCardId)}
               </div>
@@ -1854,9 +2068,7 @@ function CardsScreenBody(props: CardsScreenProps) {
      版面 ② 手機橫拿（phone-landscape）：左側抽屜（讓位），正文讓位
      ========================================================================= */
   if (layoutMode === 'phone-landscape') {
-    const listCards = currentCategory
-      ? flattenVisibleCards(buildCardTree(cards, currentCategory.id), collapsedIds)
-      : [];
+    const listCards = currentCategory ? cardListView.rows : [];
 
     const handleCloseDrawer = () => {
       // WO-65：收起資料集抽屜就是回寫作，回到記住的那一章與位置
@@ -1955,6 +2167,7 @@ function CardsScreenBody(props: CardsScreenProps) {
                 </div>
               )}
               {renderTimelineViewSwitch()}
+              {renderCardListToolbar()}
               <div className="scroll-pane" key={`list-${selectedCategoryId ?? ''}`} {...placeMemory.bind('list')}>
                 {renderCategoryCardsPane(listCards, selectedCardId)}
               </div>
@@ -2082,8 +2295,7 @@ function CardsScreenBody(props: CardsScreenProps) {
 
   // 第二層：分類下的卡片清單
   if (currentCategory) {
-    const cardTree = buildCardTree(cards, currentCategory.id);
-    const rows = flattenVisibleCards(cardTree, collapsedIds);
+    const rows = cardListView.rows;
 
     return (
       <div className="page cards-page" data-testid="cards-screen" data-layout="phone-portrait">
@@ -2107,6 +2319,7 @@ function CardsScreenBody(props: CardsScreenProps) {
         )}
 
         {renderTimelineViewSwitch()}
+        {renderCardListToolbar()}
 
         <div className="scroll-pane" key={`list-${selectedCategoryId ?? ''}`} {...placeMemory.bind('list')}>{renderCategoryCardsPane(rows, selectedCardId)}</div>
 
