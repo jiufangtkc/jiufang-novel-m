@@ -19,6 +19,14 @@ import {
   type BodyFontScale,
 } from './bodyFontScale';
 import {
+  applyUiFontScale,
+  commitUiFontScale,
+  isUiFontScale,
+  readUiFontScale,
+  UI_FONT_SCALE_DEFAULT,
+  type UiFontScale,
+} from './uiFontScale';
+import {
   commitInputMode,
   ensureInputMode,
   readDeviceSignals,
@@ -65,6 +73,9 @@ export interface LayoutContextValue {
   /** 正文字級百分比。只放大正文，立刻生效，存在這個瀏覽器。 */
   bodyFontScale: BodyFontScale;
   setBodyFontScale: (scale: BodyFontScale) => void;
+  /** 介面字級百分比。只縮放介面文字，立刻生效，存在這個瀏覽器。 */
+  uiFontScale: UiFontScale;
+  setUiFontScale: (scale: UiFontScale) => void;
   isAtLeastMedium: boolean;
   isWide: boolean;
   isPhone: boolean;
@@ -159,6 +170,21 @@ function scaleFromProp(value: number | undefined): BodyFontScale {
   return BODY_FONT_SCALE_DEFAULT;
 }
 
+/** 讀本機介面字級。沒存過或不認得就用 100。寫不進去不影響這一頁。 */
+export function loadUiFontScale(): UiFontScale {
+  if (typeof localStorage === 'undefined') return UI_FONT_SCALE_DEFAULT;
+  try {
+    return readUiFontScale(localStorage);
+  } catch {
+    return UI_FONT_SCALE_DEFAULT;
+  }
+}
+
+function uiScaleFromProp(value: number | undefined): UiFontScale {
+  if (value != null && isUiFontScale(value)) return value;
+  return UI_FONT_SCALE_DEFAULT;
+}
+
 export function loadInputPreference(): InputPreference {
   const signals = readDeviceSignals();
   if (typeof localStorage === 'undefined') {
@@ -197,6 +223,8 @@ export interface LayoutProviderProps {
   initialDeviceKind?: DeviceKind;
   /** 測試用。正式畫面不傳，改讀本機的正文字級。 */
   initialBodyFontScale?: number;
+  /** 測試用。正式畫面不傳，改讀本機的介面字級。 */
+  initialUiFontScale?: number;
   initialPanels?: Partial<SidePanelsState> & { focusMode?: boolean };
   initialFocusMode?: boolean;
   /**
@@ -213,6 +241,7 @@ export function LayoutProvider({
   initialPointer,
   initialDeviceKind,
   initialBodyFontScale,
+  initialUiFontScale,
   initialPanels,
   initialFocusMode,
   initialViewportWidth,
@@ -225,9 +254,12 @@ export function LayoutProvider({
     pointer: PointerMode;
     deviceKind: DeviceKind;
     bodyFontScale: BodyFontScale;
+    uiFontScale: UiFontScale;
   }>(() => {
     const bodyFontScale = initialMode ? scaleFromProp(initialBodyFontScale) : loadBodyFontScale();
+    const uiFontScale = initialMode ? uiScaleFromProp(initialUiFontScale) : loadUiFontScale();
     applyBodyFontScale(bodyFontScale);
+    applyUiFontScale(uiFontScale);
     if (initialMode) {
       return {
         mode: initialMode,
@@ -240,6 +272,7 @@ export function LayoutProvider({
         pointer: initialPointer ?? 'touch',
         deviceKind: initialDeviceKind ?? 'unknown',
         bodyFontScale,
+        uiFontScale,
       };
     }
     const res = getCurrentWindowResolution();
@@ -250,6 +283,7 @@ export function LayoutProvider({
       pointer: pref.inputMode,
       deviceKind: pref.deviceKind,
       bodyFontScale,
+      uiFontScale,
     };
   });
 
@@ -298,10 +332,16 @@ export function LayoutProvider({
   pointerRef.current = layoutState.pointer;
   const bodyFontScaleRef = useRef(layoutState.bodyFontScale);
   bodyFontScaleRef.current = layoutState.bodyFontScale;
+  const uiFontScaleRef = useRef(layoutState.uiFontScale);
+  uiFontScaleRef.current = layoutState.uiFontScale;
 
   useLayoutEffect(() => {
     applyBodyFontScale(layoutState.bodyFontScale);
   }, [layoutState.bodyFontScale]);
+
+  useLayoutEffect(() => {
+    applyUiFontScale(layoutState.uiFontScale);
+  }, [layoutState.uiFontScale]);
 
   // 實際顯示的側欄：電腦寬版依視窗容量暫時收起放不下的那一側（不寫進使用者選擇）
   const isWideCapacity = capacityEnabled && layoutState.mode === 'wide';
@@ -436,6 +476,7 @@ export function LayoutProvider({
             pointer: prev.pointer,
             deviceKind: prev.deviceKind,
             bodyFontScale: prev.bodyFontScale,
+            uiFontScale: prev.uiFontScale,
           };
         });
       });
@@ -598,6 +639,20 @@ export function LayoutProvider({
     setLayoutState((prev) => (prev.bodyFontScale === scale ? prev : { ...prev, bodyFontScale: scale }));
   }, []);
 
+  const setUiFontScale = useCallback((scale: UiFontScale) => {
+    if (!isUiFontScale(scale) || scale === uiFontScaleRef.current) return;
+    applyUiFontScale(scale);
+    if (typeof localStorage !== 'undefined') {
+      try {
+        commitUiFontScale(localStorage, scale);
+      } catch {
+        // 私人瀏覽可能不准寫入。這一頁仍先改過去。
+      }
+    }
+    uiFontScaleRef.current = scale;
+    setLayoutState((prev) => (prev.uiFontScale === scale ? prev : { ...prev, uiFontScale: scale }));
+  }, []);
+
   const value = useMemo<LayoutContextValue>(() => {
     const isAtLeastMedium =
       layoutState.mode === 'medium' || layoutState.mode === 'wide';
@@ -613,6 +668,8 @@ export function LayoutProvider({
       setInputMode,
       bodyFontScale: layoutState.bodyFontScale,
       setBodyFontScale,
+      uiFontScale: layoutState.uiFontScale,
+      setUiFontScale,
       isAtLeastMedium,
       isWide,
       isPhone,
@@ -627,7 +684,7 @@ export function LayoutProvider({
       exitFocusMode: exitFocus,
       toggleFocusMode: toggleFocus,
     };
-  }, [layoutState, shownPanels, panelOverlay, setHasBody, panelsState.focusMode, openPanel, closePanel, togglePanel, enterFocus, exitFocus, toggleFocus, setInputMode, setBodyFontScale]);
+  }, [layoutState, shownPanels, panelOverlay, setHasBody, panelsState.focusMode, openPanel, closePanel, togglePanel, enterFocus, exitFocus, toggleFocus, setInputMode, setBodyFontScale, setUiFontScale]);
 
   return <LayoutContext.Provider value={value}>{children}</LayoutContext.Provider>;
 }
@@ -640,6 +697,7 @@ export function useLayout(): LayoutContextValue {
   const res = getCurrentWindowResolution();
   const pref = loadInputPreference();
   const bodyFontScale = loadBodyFontScale();
+  const uiFontScale = loadUiFontScale();
   const isAtLeastMedium = res.mode === 'medium' || res.mode === 'wide';
   const isWide = res.mode === 'wide';
   const isPhone = res.mode === 'phone-portrait' || res.mode === 'phone-landscape';
@@ -652,6 +710,8 @@ export function useLayout(): LayoutContextValue {
     setInputMode: () => {},
     bodyFontScale,
     setBodyFontScale: () => {},
+    uiFontScale,
+    setUiFontScale: () => {},
     isAtLeastMedium,
     isWide,
     isPhone,

@@ -129,7 +129,16 @@ export function SettingsScreen() {
   const { projectId = '' } = useParams();
   const project = useProject(projectId);
   const { state, actions } = useSample();
-  const { isAtLeastMedium, mode, pointer, setInputMode, bodyFontScale, setBodyFontScale } = useLayout();
+  const {
+    isAtLeastMedium,
+    mode,
+    pointer,
+    setInputMode,
+    bodyFontScale,
+    setBodyFontScale,
+    uiFontScale,
+    setUiFontScale,
+  } = useLayout();
   const wide = isAtLeastMedium;
   const rename = useBookRename(project);
   const [editing, setEditing] = useState(false);
@@ -198,9 +207,11 @@ export function SettingsScreen() {
         <AppearanceSettings
           pointer={pointer}
           bodyFontScale={bodyFontScale}
+          uiFontScale={uiFontScale}
           layoutMode={mode}
           onChange={setInputMode}
           onBodyFontScale={setBodyFontScale}
+          onUiFontScale={setUiFontScale}
         />
         {/* WO-76 乙段：只存在這個裝置，不寫進稿子的 .db。 */}
         <button

@@ -6,7 +6,7 @@
 /* 準備中徽章 */
 .badge-preparing {
   display: inline-block;
-  font-size: 11px;
+  font-size: calc(11px * var(--ui-font-scale, 100) / 100);
   line-height: 1.2;
   padding: 2px 6px;
   border-radius: 4px;
@@ -48,7 +48,7 @@
 }
 
 .files-group-title {
-  font-size: 13px;
+  font-size: calc(13px * var(--ui-font-scale, 100) / 100);
   font-weight: 600;
   color: var(--muted);
   letter-spacing: 0.02em;
@@ -100,7 +100,7 @@
   justify-content: space-between;
   padding: 8px 0;
   border-bottom: 1px solid rgba(255, 255, 255, 0.06);
-  font-size: 14px;
+  font-size: calc(14px * var(--ui-font-scale, 100) / 100);
 }
 
 .stat-import-export-row:last-of-type {
@@ -122,7 +122,7 @@
 }
 
 .stat-import-export-value {
-  font-size: 18px;
+  font-size: calc(18px * var(--ui-font-scale, 100) / 100);
   font-weight: 600;
   color: var(--muted);
   letter-spacing: 0.05em;
@@ -140,7 +140,7 @@
 .stat-import-export-hint {
   margin-top: 4px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: calc(12px * var(--ui-font-scale, 100) / 100);
   line-height: 1.5;
 }
 
@@ -173,7 +173,7 @@
 }
 
 .stats-logs-heading {
-  font-size: 13px;
+  font-size: calc(13px * var(--ui-font-scale, 100) / 100);
   font-weight: 600;
   color: var(--muted);
   margin: 0 0 4px;
@@ -203,7 +203,7 @@
 .files-import-error {
   margin: 0;
   color: var(--danger);
-  font-size: 14px;
+  font-size: calc(14px * var(--ui-font-scale, 100) / 100);
   line-height: 1.6;
   overflow-wrap: anywhere;
 }
@@ -269,7 +269,7 @@
 
 .export-dialog-body h2 {
   margin: 0 0 12px;
-  font-size: 18px;
+  font-size: calc(18px * var(--ui-font-scale, 100) / 100);
   outline: none;
 }
 
@@ -298,7 +298,7 @@
 .export-fieldset legend {
   padding: 0;
   margin-bottom: 4px;
-  font-size: 13px;
+  font-size: calc(13px * var(--ui-font-scale, 100) / 100);
   font-weight: 600;
   color: var(--muted);
 }
@@ -349,7 +349,7 @@
   min-height: 1.4em;
   margin: 4px 0 0;
   color: var(--muted);
-  font-size: 14px;
+  font-size: calc(14px * var(--ui-font-scale, 100) / 100);
 }
 
 .export-status:empty {
@@ -358,7 +358,7 @@
 
 .export-message {
   margin: 4px 0 8px;
-  font-size: 14px;
+  font-size: calc(14px * var(--ui-font-scale, 100) / 100);
   line-height: 1.6;
   color: var(--muted);
   overflow-wrap: anywhere;
@@ -421,7 +421,7 @@
   flex-shrink: 0;
   border: 2px solid var(--muted);
   border-radius: 4px;
-  font-size: 14px;
+  font-size: calc(14px * var(--ui-font-scale, 100) / 100);
   font-weight: 700;
   line-height: 1;
 }
@@ -436,7 +436,7 @@
   padding: 1px 6px;
   border: 1px solid var(--border);
   border-radius: 4px;
-  font-size: 12px;
+  font-size: calc(12px * var(--ui-font-scale, 100) / 100);
   color: var(--muted);
 }
 
@@ -453,6 +453,6 @@
   border-radius: 8px;
   background: transparent;
   color: var(--muted);
-  font-size: 16px;
+  font-size: calc(16px * var(--ui-font-scale, 100) / 100);
   cursor: pointer;
 }

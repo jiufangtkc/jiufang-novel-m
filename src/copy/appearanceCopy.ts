@@ -3,15 +3,15 @@ import type { DeviceKind } from '../layout/inputMode';
 import type { PointerMode } from '../layout/layoutMode';
 
 /**
- * 設定頁「外觀」組用字（WO-94、WO-96、WO-101）。
- * WO-101：外觀組三列（主題、正文字級、操作方式）的「只會套用在……」一律寫「這個裝置」，
+ * 設定頁「外觀」組用字（WO-94、WO-96、WO-101、WO-183）。
+ * WO-101：外觀組四列（主題、正文字級、介面字級、操作方式）的「只會套用在……」一律寫「這個裝置」，
  * 不再依裝置換字。deviceKindPhrase 保留給其他需要依裝置換字的地方，外觀組不用。
  */
 
 export const APPEARANCE_SECTION = '外觀';
 
-/** 外觀組由上到下：主題、正文字級、操作方式。介面字級還沒做，不畫、也不放灰色佔位。 */
-export const APPEARANCE_ROW_ORDER = ['theme', 'body-font-scale', 'input-mode'] as const;
+/** 外觀組由上到下：主題、正文字級、介面字級、操作方式。 */
+export const APPEARANCE_ROW_ORDER = ['theme', 'body-font-scale', 'ui-font-scale', 'input-mode'] as const;
 
 /* ---------- 主題（WO-101，九方 2026-11-16 定稿） ---------- */
 
@@ -56,6 +56,12 @@ export const BODY_FONT_DECREASE_ARIA = '縮小正文字級';
 export const BODY_FONT_INCREASE_ARIA = '放大正文字級';
 export const BODY_FONT_PREVIEW = '月台上的狐狸';
 
+export const UI_FONT_SCALE_TITLE = '介面字級';
+export const UI_FONT_DECREASE = 'A−';
+export const UI_FONT_INCREASE = 'A＋';
+export const UI_FONT_DECREASE_ARIA = '縮小介面字級';
+export const UI_FONT_INCREASE_ARIA = '放大介面字級';
+
 export const INPUT_MODE_TITLE = '操作方式';
 export const INPUT_MODE_TOUCH = '用手指點';
 export const INPUT_MODE_MOUSE = '用滑鼠';
@@ -75,9 +81,12 @@ export function deviceKindPhrase(kind: DeviceKind): string {
 /** WO-101：外觀組統一寫「這個裝置」，不依裝置換字。 */
 export const BODY_FONT_SCALE_DESCRIPTION = '調整寫作時正文的字有多大。只會套用在這個裝置。';
 
-/** WO-101：外觀組統一寫「這個裝置」，不依裝置換字。 */
+/** WO-183：介面字級說明，統一寫「這個裝置」。 */
+export const UI_FONT_SCALE_DESCRIPTION = '調整選單、按鈕和提示上的字有多大。只會套用在這個裝置。';
+
+/** WO-101／WO-183：外觀組統一寫「這個裝置」，不依裝置換字。 */
 export const INPUT_MODE_DESCRIPTION =
-  '依你操作的方式調整列和按鈕的間距。要調正文的字有多大，請用上面的「正文字級」。只會套用在這個裝置。';
+  '依你操作的方式調整列和按鈕的間距。要調字的大小，請用上面的「正文字級」和「介面字級」。只會套用在這個裝置。';
 
 export function inputModeName(mode: PointerMode): string {
   return mode === 'mouse' ? INPUT_MODE_MOUSE : INPUT_MODE_TOUCH;

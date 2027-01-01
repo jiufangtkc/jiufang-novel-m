@@ -14,7 +14,7 @@
   background: var(--panel);
   border: 1px solid var(--border);
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
-  font-size: 14px;
+  font-size: calc(14px * var(--ui-font-scale, 100) / 100);
   color: var(--text);
   box-sizing: border-box;
 }
@@ -32,7 +32,7 @@
 
 .version-restore-notice p {
   margin: 4px 0 0;
-  font-size: 13px;
+  font-size: calc(13px * var(--ui-font-scale, 100) / 100);
   line-height: 1.5;
   opacity: 0.9;
 }
@@ -46,7 +46,7 @@
   border: 1px solid var(--border);
   background: transparent;
   color: var(--text);
-  font-size: 15px;
+  font-size: calc(15px * var(--ui-font-scale, 100) / 100);
   cursor: pointer;
 }
 
@@ -120,7 +120,7 @@ html[data-layout="phone-landscape"] .version-sheet {
   flex: 1;
   min-width: 0;
   margin: 0;
-  font-size: 18px;
+  font-size: calc(18px * var(--ui-font-scale, 100) / 100);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -134,7 +134,7 @@ html[data-layout="phone-landscape"] .version-sheet {
   border-radius: 8px;
   background: transparent;
   color: var(--text);
-  font-size: 15px;
+  font-size: calc(15px * var(--ui-font-scale, 100) / 100);
   cursor: pointer;
   flex-shrink: 0;
 }
@@ -154,7 +154,7 @@ html[data-layout="phone-landscape"] .version-sheet {
   border: 1px solid color-mix(in srgb, var(--accent) 65%, transparent);
   background: color-mix(in srgb, var(--accent) 10%, transparent);
   color: var(--text);
-  font-size: 14px;
+  font-size: calc(14px * var(--ui-font-scale, 100) / 100);
   line-height: 1.4;
 }
 
@@ -164,7 +164,7 @@ html[data-layout="phone-landscape"] .version-sheet {
   border-radius: 8px;
   border: 1px solid var(--border);
   background: var(--bg);
-  font-size: 14px;
+  font-size: calc(14px * var(--ui-font-scale, 100) / 100);
   line-height: 1.5;
 }
 
@@ -206,7 +206,7 @@ html[data-layout="phone-landscape"] .version-sheet {
   background: var(--panel);
   color: var(--text);
   font: inherit;
-  font-size: 15px;
+  font-size: calc(15px * var(--ui-font-scale, 100) / 100);
   box-sizing: border-box;
 }
 
@@ -234,7 +234,7 @@ html[data-layout="phone-landscape"] .version-sheet {
 
 .version-usage-summary {
   margin: 0;
-  font-size: 13px;
+  font-size: calc(13px * var(--ui-font-scale, 100) / 100);
   color: var(--muted);
 }
 
@@ -244,7 +244,7 @@ html[data-layout="phone-landscape"] .version-sheet {
   border-radius: 8px;
   border: 1px solid color-mix(in srgb, var(--accent) 65%, transparent);
   background: color-mix(in srgb, var(--accent) 10%, transparent);
-  font-size: 13px;
+  font-size: calc(13px * var(--ui-font-scale, 100) / 100);
   line-height: 1.5;
   color: var(--text);
 }
@@ -303,7 +303,7 @@ html[data-layout="phone-landscape"] .version-sheet {
   border-radius: 10px;
   background: var(--bg);
   color: var(--accent);
-  font-size: 14px;
+  font-size: calc(14px * var(--ui-font-scale, 100) / 100);
   font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
@@ -327,7 +327,7 @@ html[data-layout="phone-landscape"] .version-sheet {
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
-  font-size: 14px;
+  font-size: calc(14px * var(--ui-font-scale, 100) / 100);
 }
 
 .version-item-time {
@@ -335,12 +335,12 @@ html[data-layout="phone-landscape"] .version-sheet {
 }
 
 .version-item-words {
-  font-size: 13px;
+  font-size: calc(13px * var(--ui-font-scale, 100) / 100);
   color: var(--muted);
 }
 
 .version-item-note {
-  font-size: 13px;
+  font-size: calc(13px * var(--ui-font-scale, 100) / 100);
   color: var(--accent);
   overflow-wrap: anywhere;
 }
@@ -348,7 +348,7 @@ html[data-layout="phone-landscape"] .version-sheet {
 .version-item-preview-label {
   flex-shrink: 0;
   color: var(--accent);
-  font-size: 14px;
+  font-size: calc(14px * var(--ui-font-scale, 100) / 100);
   font-weight: 600;
 }
 
@@ -362,7 +362,7 @@ html[data-layout="phone-landscape"] .version-sheet {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  font-size: 13px;
+  font-size: calc(13px * var(--ui-font-scale, 100) / 100);
   color: var(--muted);
 }
 
@@ -382,7 +382,7 @@ html[data-layout="phone-landscape"] .version-sheet {
 }
 
 .version-note-label {
-  font-size: 14px;
+  font-size: calc(14px * var(--ui-font-scale, 100) / 100);
   font-weight: 600;
 }
 
@@ -401,7 +401,7 @@ html[data-layout="phone-landscape"] .version-sheet {
 
 .version-confirm-dialog h3 {
   margin: 0 0 8px;
-  font-size: 17px;
+  font-size: calc(17px * var(--ui-font-scale, 100) / 100);
 }
 
 /* ---- WO-141：新舊版比較唯讀頁面與標記 ---- */
@@ -433,7 +433,7 @@ html[data-layout="phone-landscape"] .version-compare-pane {
 }
 
 .version-compare-meta {
-  font-size: 13px;
+  font-size: calc(13px * var(--ui-font-scale, 100) / 100);
   color: var(--muted);
   overflow-wrap: anywhere;
 }
@@ -445,7 +445,7 @@ html[data-layout="phone-landscape"] .version-compare-pane {
   border: 1px solid var(--border);
   background: var(--bg);
   color: var(--text);
-  font-size: 15px;
+  font-size: calc(15px * var(--ui-font-scale, 100) / 100);
   font-weight: 600;
   line-height: 1.5;
 }
@@ -455,7 +455,7 @@ html[data-layout="phone-landscape"] .version-compare-pane {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 12px;
-  font-size: 13px;
+  font-size: calc(13px * var(--ui-font-scale, 100) / 100);
 }
 
 .version-compare-legend-items {
@@ -466,7 +466,7 @@ html[data-layout="phone-landscape"] .version-compare-pane {
 }
 
 .version-compare-readonly-hint {
-  font-size: 12px;
+  font-size: calc(12px * var(--ui-font-scale, 100) / 100);
   line-height: 1.4;
 }
 
@@ -477,7 +477,7 @@ html[data-layout="phone-landscape"] .version-compare-pane {
   border: 1px solid var(--border);
   background: var(--bg);
   color: var(--muted);
-  font-size: 14px;
+  font-size: calc(14px * var(--ui-font-scale, 100) / 100);
 }
 
 .version-compare-body {
@@ -486,7 +486,7 @@ html[data-layout="phone-landscape"] .version-compare-pane {
   border-radius: 10px;
   background: var(--bg);
   color: var(--text);
-  font-size: 16px;
+  font-size: calc(16px * var(--ui-font-scale, 100) / 100);
   line-height: 1.8;
   display: flex;
   flex-direction: column;
@@ -543,7 +543,7 @@ html[data-layout="phone-landscape"] .version-compare-pane {
   border-radius: 8px;
   background: var(--panel);
   color: var(--muted);
-  font-size: 14px;
+  font-size: calc(14px * var(--ui-font-scale, 100) / 100);
   font-weight: 500;
   text-align: center;
   cursor: pointer;
@@ -566,7 +566,7 @@ html[data-layout="phone-landscape"] .version-compare-pane {
   padding-left: 20px;
   max-height: 40vh;
   overflow-y: auto;
-  font-size: 14px;
+  font-size: calc(14px * var(--ui-font-scale, 100) / 100);
   line-height: 1.6;
 }
 

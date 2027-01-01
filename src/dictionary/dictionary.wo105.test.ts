@@ -134,8 +134,8 @@ describe('WO-105：沒網路提示', () => {
 });
 
 describe('WO-105：版面與樣式規則', () => {
-  it('按鈕高 44、寬至少 44', () => {
-    expect(css).toMatch(/\.dict-button\s*\{[^}]*height:\s*44px[^}]*min-height:\s*44px[^}]*min-width:\s*44px/s);
+  it('按鈕高至少 44、寬至少 44（WO-183：height 改 auto 避免 200% 字級裁切）', () => {
+    expect(css).toMatch(/\.dict-button\s*\{[^}]*height:\s*auto[^}]*min-height:\s*44px[^}]*min-width:\s*44px/s);
   });
   it('手機直拿：頁首章名與半形提醒小標暫藏；按鈕不推擠全書搜尋', () => {
     expect(css).toMatch(/phone-portrait"\] \.topbar\.has-dict-button h1/);

@@ -15,7 +15,7 @@
   border-radius: 8px;
   background: transparent;
   color: var(--text);
-  font-size: 24px;
+  font-size: calc(24px * var(--ui-font-scale, 100) / 100);
   line-height: 1;
   cursor: pointer;
 }
@@ -47,7 +47,7 @@ html[data-layout="phone-landscape"] .format-more-floating {
   border: 1px solid var(--border);
   color: var(--text);
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
-  font-size: 22px;
+  font-size: calc(22px * var(--ui-font-scale, 100) / 100);
   line-height: 1;
   z-index: 80;
   cursor: pointer;
@@ -123,7 +123,7 @@ html[data-focus-mode="true"] .format-backdrop {
 }
 .format-menu .menu-item small {
   color: var(--muted);
-  font-size: 13px;
+  font-size: calc(13px * var(--ui-font-scale, 100) / 100);
   flex-shrink: 0;
 }
 .format-menu .menu-item:focus-visible,
@@ -174,7 +174,7 @@ html[data-focus-mode="true"] .format-backdrop {
   background: var(--panel);
   border: 1px solid var(--border);
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
-  font-size: 14px;
+  font-size: calc(14px * var(--ui-font-scale, 100) / 100);
   color: var(--text);
 }
 .format-notice-row {
@@ -188,7 +188,7 @@ html[data-focus-mode="true"] .format-backdrop {
 }
 .format-notice p {
   margin: 4px 0 0;
-  font-size: 13px;
+  font-size: calc(13px * var(--ui-font-scale, 100) / 100);
   line-height: 1.5;
   opacity: 0.9;
 }
@@ -198,7 +198,7 @@ html[data-focus-mode="true"] .format-backdrop {
   min-height: 44px;
   padding: 0 12px;
   border-radius: 8px;
-  font-size: 15px;
+  font-size: calc(15px * var(--ui-font-scale, 100) / 100);
   cursor: pointer;
 }
 .format-notice-undo {

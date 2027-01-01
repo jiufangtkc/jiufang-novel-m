@@ -289,19 +289,21 @@ describe('WO-101：設定頁「外觀」主題列與定稿用字', () => {
     });
     expect(BODY_FONT_SCALE_DESCRIPTION).toBe('調整寫作時正文的字有多大。只會套用在這個裝置。');
     expect(INPUT_MODE_DESCRIPTION).toBe(
-      '依你操作的方式調整列和按鈕的間距。要調正文的字有多大，請用上面的「正文字級」。只會套用在這個裝置。',
+      '依你操作的方式調整列和按鈕的間距。要調字的大小，請用上面的「正文字級」和「介面字級」。只會套用在這個裝置。',
     );
   });
 
-  it('外觀依序：主題、正文字級、操作方式；預設選森林綠，三個選項有朗讀標籤與選取狀態', () => {
-    expect(APPEARANCE_ROW_ORDER).toEqual(['theme', 'body-font-scale', 'input-mode']);
+  it('外觀依序：主題、正文字級、介面字級、操作方式；預設選森林綠，三個選項有朗讀標籤與選取狀態', () => {
+    expect(APPEARANCE_ROW_ORDER).toEqual(['theme', 'body-font-scale', 'ui-font-scale', 'input-mode']);
     const html = renderSettings();
     const theme = html.indexOf('data-testid="theme-setting"');
     const font = html.indexOf('data-testid="body-font-setting"');
+    const uiFont = html.indexOf('data-testid="ui-font-setting"');
     const input = html.indexOf('data-testid="input-mode-setting"');
     expect(theme).toBeGreaterThan(-1);
     expect(font).toBeGreaterThan(theme);
-    expect(input).toBeGreaterThan(font);
+    expect(uiFont).toBeGreaterThan(font);
+    expect(input).toBeGreaterThan(uiFont);
 
     expect(html).toContain(`role="radiogroup" aria-label="${THEME_GROUP_ARIA}"`);
     expect(html).toContain(`>${THEME_DESCRIPTION}<`);

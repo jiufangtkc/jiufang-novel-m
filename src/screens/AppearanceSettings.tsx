@@ -22,6 +22,12 @@ import {
   THEME_NAMES,
   THEME_OPTION_ARIA,
   THEME_TITLE,
+  UI_FONT_DECREASE,
+  UI_FONT_DECREASE_ARIA,
+  UI_FONT_INCREASE,
+  UI_FONT_INCREASE_ARIA,
+  UI_FONT_SCALE_DESCRIPTION,
+  UI_FONT_SCALE_TITLE,
 } from '../copy/appearanceCopy';
 import {
   bodyFontScaleAfterArrow,
@@ -32,6 +38,14 @@ import {
   stepBodyFontScale,
   type BodyFontScale,
 } from '../layout/bodyFontScale';
+import {
+  isUiFontScale,
+  stepUiFontScale,
+  uiFontScaleAfterArrow,
+  uiFontScaleAria,
+  uiFontScaleLabel,
+  type UiFontScale,
+} from '../layout/uiFontScale';
 import {
   setDeviceTheme,
   THEME_IDS,
@@ -256,18 +270,103 @@ function BodyFontScaleRow({
   );
 }
 
+function UiFontScaleRow({
+  scale,
+  onScale,
+}: {
+  scale: UiFontScale;
+  onScale: (scale: UiFontScale) => void;
+}) {
+  function change(next: UiFontScale | null) {
+    if (next == null || next === scale) return;
+    onScale(next);
+  }
+
+  function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    if (
+      event.key !== 'ArrowUp' &&
+      event.key !== 'ArrowDown' &&
+      event.key !== 'ArrowLeft' &&
+      event.key !== 'ArrowRight'
+    ) {
+      return;
+    }
+    event.preventDefault();
+    change(uiFontScaleAfterArrow(scale, event.key));
+  }
+
+  const spoken = uiFontScaleAria(scale);
+  const atMin = scale === 90;
+  const atMax = scale === 200;
+
+  return (
+    <div className="ui-font-setting" data-testid="ui-font-setting">
+      <div className="body-font-row">
+        <p className="body-font-title" aria-hidden="true">
+          {UI_FONT_SCALE_TITLE}
+        </p>
+        <div
+          className="body-font-control"
+          role="slider"
+          tabIndex={0}
+          data-testid="ui-font-slider"
+          aria-label={spoken}
+          aria-valuemin={90}
+          aria-valuemax={200}
+          aria-valuenow={scale}
+          aria-valuetext={spoken}
+          onKeyDown={onKeyDown}
+        >
+          <button
+            type="button"
+            className="body-font-step"
+            data-testid="ui-font-decrease"
+            aria-label={UI_FONT_DECREASE_ARIA}
+            tabIndex={-1}
+            disabled={atMin}
+            onClick={() => change(stepUiFontScale(scale, -1))}
+          >
+            {UI_FONT_DECREASE}
+          </button>
+          <span className="body-font-value" data-testid="ui-font-value" aria-hidden="true">
+            {uiFontScaleLabel(scale)}
+          </span>
+          <button
+            type="button"
+            className="body-font-step"
+            data-testid="ui-font-increase"
+            aria-label={UI_FONT_INCREASE_ARIA}
+            tabIndex={-1}
+            disabled={atMax}
+            onClick={() => change(stepUiFontScale(scale, 1))}
+          >
+            {UI_FONT_INCREASE}
+          </button>
+        </div>
+      </div>
+      <p className="hint" data-testid="ui-font-hint">
+        {UI_FONT_SCALE_DESCRIPTION}
+      </p>
+    </div>
+  );
+}
+
 export function AppearanceSettings({
   pointer,
   bodyFontScale,
+  uiFontScale,
   layoutMode,
   onChange,
   onBodyFontScale,
+  onUiFontScale,
 }: {
   pointer: PointerMode;
   bodyFontScale: BodyFontScale;
+  uiFontScale: UiFontScale;
   layoutMode: LayoutMode;
   onChange: (mode: PointerMode) => void;
   onBodyFontScale: (scale: BodyFontScale) => void;
+  onUiFontScale: (scale: UiFontScale) => void;
 }) {
   const touchRef = useRef<HTMLButtonElement | null>(null);
   const mouseRef = useRef<HTMLButtonElement | null>(null);
@@ -302,6 +401,10 @@ export function AppearanceSettings({
               onScale={onBodyFontScale}
             />
           );
+        }
+        if (row === 'ui-font-scale') {
+          const scale = isUiFontScale(uiFontScale) ? uiFontScale : 100;
+          return <UiFontScaleRow key={row} scale={scale} onScale={onUiFontScale} />;
         }
         if (row !== 'input-mode') return null;
         return (

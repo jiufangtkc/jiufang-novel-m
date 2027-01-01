@@ -218,7 +218,7 @@ export function TimelineDualAxisView({
   onMoveByDrop,
   onMoveByDelta,
 }: TimelineDualAxisViewProps) {
-  const { mode: layoutMode, bodyFontScale } = useLayout();
+  const { mode: layoutMode, bodyFontScale, uiFontScale } = useLayout();
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
@@ -369,8 +369,8 @@ export function TimelineDualAxisView({
       )
       .join('|');
     const bottomSig = dualBottomEvents.map((e) => e.id).join(',');
-    return `${storySig}__${bottomSig}__${layoutMode}__${bodyFontScale}__${selectedCardId ?? ''}__${selectedMoveId ?? ''}`;
-  }, [storyEvents, dualBottomEvents, layoutMode, bodyFontScale, selectedCardId, selectedMoveId]);
+    return `${storySig}__${bottomSig}__${layoutMode}__${bodyFontScale}__${uiFontScale}__${selectedCardId ?? ''}__${selectedMoveId ?? ''}`;
+  }, [storyEvents, dualBottomEvents, layoutMode, bodyFontScale, uiFontScale, selectedCardId, selectedMoveId]);
 
   useLayoutEffect(() => {
     measureGeometry();
