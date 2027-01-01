@@ -4,12 +4,15 @@ import {
   ASK_SAVE_AS_TITLE,
   ASK_SAVE_LATER,
   ASK_SAVE_NOW,
-  BOOK_RENAME_TITLE,
+  BOOK_DETAILS,
+  LOGLINE_LABEL,
+  LOGLINE_HINT,
+  LOGLINE_EXAMPLE,
+  loglineCount,
   BOOK_SAVE_HINT_EXPORT,
   BOOK_SAVE_HINT_RESAVE,
   BOOK_TITLE_BLANK_HINT,
   BOOK_TITLE_HOVER_HINT,
-  BOOK_TITLE_LABEL,
   BOOK_TITLE_LIMIT_HINT,
   BOOK_TITLE_PLACEHOLDER,
   TREE_CANCEL,
@@ -31,7 +34,7 @@ import { exportDbFilename } from '../domain/exportFilename';
 import { canPickLocalFiles } from '../db/browserDisk';
 import { decideEnterKey } from '../editor/enterGuard';
 import type { DemoProject } from '../data/demo';
-import { useSample } from '../state/sampleStore';
+import { bookLogline, useSample } from '../state/sampleStore';
 
 function useImeGuard() {
   const composing = useRef(false);
@@ -161,7 +164,7 @@ function useModalScrollLock(): void {
     document.documentElement.classList.add('book-title-modal');
     const block = (event: TouchEvent) => {
       const backdrop = document.querySelector('.book-title-modal-root');
-      if (backdrop && event.target instanceof Node && backdrop.contains(event.target)) {
+      if (backdrop && backdrop === event.target) {
         event.preventDefault();
       }
     };
@@ -173,34 +176,56 @@ function useModalScrollLock(): void {
   }, []);
 }
 
+function LoglineField({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+  return (
+    <label className="book-logline-field">
+      {LOGLINE_LABEL}
+      <span className="hint">{LOGLINE_HINT}</span>
+      <textarea
+        aria-label={LOGLINE_LABEL}
+        placeholder={LOGLINE_EXAMPLE}
+        rows={3}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+      />
+      <span className="rename-count">{loglineCount(countBookTitle(value))}</span>
+    </label>
+  );
+}
+
+type BookCommit = (raw: string, via: TitleEditVia, story: string) => void;
+
 export function RenameBookDialog({
   placement,
   title,
   canWriteBack,
+  logline,
   onCommit,
 }: {
   placement: 'sheet' | 'center';
   title: string;
   canWriteBack: boolean;
-  onCommit: (raw: string, via: TitleEditVia) => void;
+  logline: string;
+  onCommit: BookCommit;
 }) {
   const composingRef = useRef(false);
-  const valueRef = useRef(title);
+  const [draftTitle, setDraftTitle] = useState(title);
+  const [story, setStory] = useState(logline);
   useModalScrollLock();
   const hint = canWriteBack ? BOOK_SAVE_HINT_RESAVE : BOOK_SAVE_HINT_EXPORT;
 
   function submit(event: FormEvent) {
     event.preventDefault();
     if (composingRef.current) return;
-    onCommit(valueRef.current, 'confirm');
+    onCommit(draftTitle, 'confirm', story);
   }
 
   return (
     <div
       className="sheet-backdrop book-title-modal-root"
       role="presentation"
-      onClick={() => onCommit(valueRef.current, 'outside')}
-      onWheel={(event) => event.preventDefault()}
+      onClick={() => onCommit(draftTitle, 'outside', story)}
+      onWheel={(event) => { if (event.target === event.currentTarget) event.preventDefault(); }}
     >
       <form
         className={placement === 'sheet' ? 'sheet rename-book-sheet' : 'dialog rename-book-dialog'}
@@ -211,21 +236,22 @@ export function RenameBookDialog({
         onClick={(event) => event.stopPropagation()}
         onSubmit={submit}
         onKeyDown={(event) => {
-          if (event.key === 'Escape') {
+          if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
             event.preventDefault();
-            onCommit(valueRef.current, 'cancel');
+            onCommit(draftTitle, 'cancel', story);
           }
         }}
       >
-        <h2 id="rename-book-title">{BOOK_RENAME_TITLE}</h2>
+        <h2 id="rename-book-title">{BOOK_DETAILS}</h2>
         <BookTitleField
           initial={title}
           composingRef={composingRef}
-          onValue={(value) => { valueRef.current = value; }}
+          onValue={setDraftTitle}
         />
-        <p className="hint">{hint}</p>
+        {draftTitle !== title ? <p className="hint">{hint}</p> : null}
+        <LoglineField value={story} onChange={setStory} />
         <div className="dialog-actions rename-actions">
-          <button type="button" className="button secondary" data-testid="rename-book-cancel" onClick={() => onCommit(valueRef.current, 'cancel')}>
+          <button type="button" className="button secondary" data-testid="rename-book-cancel" onClick={() => onCommit(draftTitle, 'cancel', story)}>
             {TREE_CANCEL}
           </button>
           <button type="submit" className="button primary" data-testid="rename-book-confirm">
@@ -239,13 +265,16 @@ export function RenameBookDialog({
 
 export function InlineBookTitle({
   title,
+  logline,
   onCommit,
 }: {
   title: string;
-  onCommit: (raw: string, via: TitleEditVia) => void;
+  logline: string;
+  onCommit: BookCommit;
 }) {
   const composingRef = useRef(false);
   const valueRef = useRef(title);
+  const [story, setStory] = useState(logline);
   const formRef = useRef<HTMLFormElement>(null);
 
   useEffect(() => {
@@ -254,11 +283,11 @@ export function InlineBookTitle({
       const form = formRef.current;
       if (!form) return;
       if (event.target instanceof Node && form.contains(event.target)) return;
-      onCommit(valueRef.current, 'outside');
+      onCommit(valueRef.current, 'outside', story);
     };
     document.addEventListener('pointerdown', onPointerDown, true);
     return () => document.removeEventListener('pointerdown', onPointerDown, true);
-  }, [onCommit]);
+  }, [onCommit, story]);
 
   return (
     <form
@@ -267,12 +296,12 @@ export function InlineBookTitle({
       onSubmit={(event) => {
         event.preventDefault();
         if (composingRef.current) return;
-        onCommit(valueRef.current, 'confirm');
+        onCommit(valueRef.current, 'confirm', story);
       }}
       onKeyDown={(event) => {
-        if (event.key === 'Escape') {
+        if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
           event.preventDefault();
-          onCommit(valueRef.current, 'cancel');
+          onCommit(valueRef.current, 'cancel', story);
         }
       }}
     >
@@ -281,6 +310,13 @@ export function InlineBookTitle({
         composingRef={composingRef}
         onValue={(value) => { valueRef.current = value; }}
       />
+      <LoglineField value={story} onChange={setStory} />
+      <div className="dialog-actions">
+        <button type="button" className="button secondary" onClick={() => onCommit(valueRef.current, 'cancel', story)}>
+          {TREE_CANCEL}
+        </button>
+        <button type="submit" className="button primary">{TREE_SAVE_NAME}</button>
+      </div>
     </form>
   );
 }
@@ -378,10 +414,10 @@ export function BookTitleSettingRow({ title, onClick }: { title: string; onClick
       type="button"
       className="book-name-row"
       data-testid="settings-book-title"
-      aria-label={bookTitleAria(title)}
+      aria-label={BOOK_DETAILS + '，' + title}
       onClick={onClick}
     >
-      <span className="label">{BOOK_TITLE_LABEL}</span>
+      <span className="label">{BOOK_DETAILS}</span>
       <span className="value">{title}</span>
       <span className="chevron" aria-hidden="true">›</span>
     </button>
@@ -389,33 +425,37 @@ export function BookTitleSettingRow({ title, onClick }: { title: string; onClick
 }
 
 export function useBookRename(project: DemoProject | null) {
-  const { actions } = useSample();
+  const { state, actions } = useSample();
+  const logline = project ? bookLogline(state, project) : '';
   const [mode, setMode] = useState<null | 'inline' | 'sheet' | 'center'>(null);
   const [prompt, setPrompt] = useState(false);
   const [exportName, setExportName] = useState('');
   const timer = useRef<number | null>(null);
-  const projectIdRef = useRef<string | null>(null);
+  const projectId = project?.id;
   const discardRef = useRef(actions.discardPreparedShare);
   const canWriteBack = canPickLocalFiles();
-  projectIdRef.current = project?.id ?? null;
   discardRef.current = actions.discardPreparedShare;
 
-  useEffect(() => () => {
-    if (timer.current != null) window.clearTimeout(timer.current);
-    const id = projectIdRef.current;
-    if (id) discardRef.current(id);
-  }, []);
+  useEffect(() => {
+    setMode(null);
+    setPrompt(false);
+    return () => {
+      if (timer.current != null) window.clearTimeout(timer.current);
+      if (projectId) discardRef.current(projectId);
+    };
+  }, [projectId]);
 
-  function finish(raw: string, via: TitleEditVia) {
+  function finish(raw: string, via: TitleEditVia, story: string) {
     if (!project) return;
     const surface = mode === 'inline' ? 'inline' : 'card';
     const openedAs = mode;
     const decision = commitBookTitleEdit({ surface, via, raw, previous: project.title });
     setMode(null);
-    if (decision.action !== 'apply') return;
-    const result = actions.renameBook(project.id, raw);
+    if (decision.action === 'cancel') return;
+    // 電腦舊稿的書名可能超過現行字數上限，只改故事時保留整個書名。
+    const title = decision.action === 'apply' && raw !== project.title ? decision.title : project.title;
+    const result = actions.renameBook(project.id, title, story);
     if (!result.ok || result.unchanged || !result.askSaveAs) return;
-    void actions.prepareShare(project.id, result.title);
     setExportName(exportDbFilename(result.title));
     if (timer.current != null) window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => setPrompt(true), openedAs === 'sheet' ? 280 : 0);
@@ -441,6 +481,8 @@ export function useBookRename(project: DemoProject | null) {
     <>
       {(mode === 'sheet' || mode === 'center') && project ? (
         <RenameBookDialog
+          key={project.id}
+          logline={logline}
           placement={mode}
           title={project.title}
           canWriteBack={canWriteBack}
@@ -459,6 +501,7 @@ export function useBookRename(project: DemoProject | null) {
   );
 
   return {
+    logline,
     inline: mode === 'inline',
     canWriteBack,
     open: (next: 'inline' | 'sheet' | 'center') => setMode(next),

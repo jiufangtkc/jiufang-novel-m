@@ -33,6 +33,8 @@ export interface ChapterNode {
 }
 
 export interface DemoProject {
+  /** 尚未升格成檔案的新稿，先在這裡記住一句話故事。 */
+  logline?: string;
   id: string;
   title: string;
   updatedLabel: string;

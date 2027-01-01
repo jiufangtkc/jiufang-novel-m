@@ -3,7 +3,7 @@ import {
   refocusBodyIfLost,
   snapshotForCardsClose,
 } from '../editor/bodyFocusGuard';
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useFocusEscape } from './useFocusEscape';
 import { DailyProgressBar } from '../components/DailyProgressBar';
@@ -224,6 +224,7 @@ export function EditorPane({
   onJumpToCard,
   onClearCardJump,
   recover,
+  storyPreview,
 }: {
   projectId: string;
   chapter: ChapterNode;
@@ -235,6 +236,8 @@ export function EditorPane({
   onClearCardJump?: () => void;
   /** WO-167：「找回」的開關由寫作頁掌管；這裡只負責刪稿暫存區與自己留的版本兩張清單。 */
   recover?: RecoverControl;
+  /** WO-185：目錄收起時，一句話故事放在頁首下方，避免把頁首往下推、壓到橫拿浮動鈕。 */
+  storyPreview?: ReactNode;
 }) {
   const navigate = useNavigate();
   const location = useLocation();
@@ -1684,6 +1687,7 @@ export function EditorPane({
           />
         ) : null}
       </header>
+      {storyPreview}
       {dictVisible && dictWhere === 'floating' ? (
         <DictButton
           word={dict.word}
