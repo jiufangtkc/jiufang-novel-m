@@ -20,14 +20,15 @@
 .symbol-bar-collapse {
   flex: 0 0 auto;
   min-width: var(--sb-key);
-  height: var(--sb-key);
+  min-height: var(--sb-key);
   padding: 0 10px;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: transparent;
   color: var(--muted);
   font: inherit;
-  font-size: 13px;
+  font-size: calc(13px * var(--ui-font-scale, 100) / 100);
+  white-space: nowrap;
   cursor: pointer;
   touch-action: manipulation;
 }
@@ -63,15 +64,18 @@
 
 .symbol-key {
   flex: 0 0 auto;
-  width: var(--sb-key);
-  height: var(--sb-key);
-  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--sb-key);
+  min-height: var(--sb-key);
+  padding: 0 max(0px, calc((var(--ui-font-scale, 100) - 100) * 0.06px));
   border: 0;
   border-radius: 8px;
   background: transparent;
   color: var(--text);
   font-family: inherit;
-  font-size: 18px;
+  font-size: calc(18px * var(--ui-font-scale, 100) / 100);
   line-height: 1;
   white-space: nowrap;
   cursor: pointer;
@@ -93,7 +97,7 @@
   background: transparent;
   color: var(--accent);
   font: inherit;
-  font-size: 13px;
+  font-size: calc(13px * var(--ui-font-scale, 100) / 100);
   white-space: nowrap;
   cursor: pointer;
   touch-action: manipulation;
@@ -107,7 +111,7 @@ html[data-layout="phone-portrait"] .editor.has-symbol-bar .thumb-cards-button { 
    拇指區被收起（鍵盤開、搜尋縮圖列取代）時這條不成立，頁首那顆照常顯示，手機直拿隨時至少有一顆。 */
 html[data-layout="phone-portrait"] .editor:not(.is-keyboard):has(.thumb-bar:not([hidden])) .view-cards-button { display: none; }
 
-.symbol-key.is-long { width: var(--sb-long); }
+.symbol-key.is-long { min-width: var(--sb-long); }
 .symbol-key:hover { background: var(--border); }
 .symbol-key:active { background: var(--border); }
 .symbol-key:focus-visible,
@@ -145,7 +149,7 @@ html.landscape-writing .symbol-bar {
   padding-right: calc(72px + env(safe-area-inset-right, 0px));
 }
 html[data-layout="phone-landscape"] .symbol-key,
-html.landscape-writing .symbol-key { font-size: 16px; }
+html.landscape-writing .symbol-key { font-size: calc(16px * var(--ui-font-scale, 100) / 100); }
 
 /* 專注模式與橫拿打字：.focus-bottom-status 固定貼在可見區域底部。
    手機直拿／橫拿專注與橫拿打字，focusMode.css 已替 .editor 留了底部空間（26px＋安全區），

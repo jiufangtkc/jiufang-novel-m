@@ -342,7 +342,7 @@ describe('WO-124 接線（原始碼）', () => {
   });
 
   it('樣式：淡色小字、焦點樣式、手機至少 44px、整理模式隱藏', () => {
-    expect(css).toMatch(/\.tree-inline-add \{[^}]*color: var\(--muted\)[^}]*font-size: 13px/);
+    expect(css).toMatch(/\.tree-inline-add \{[^}]*color: var\(--muted\)[^}]*font-size: calc\(13px \* var\(--ui-font-scale, 100\) \/ 100\)/);
     expect(css).toMatch(/\.tree-inline-add:focus-visible \{[^}]*outline/);
     expect(css).toMatch(/html\[data-pointer="touch"\] \.tree-inline-add \{[^}]*min-height: 44px/);
     // 手機兩種版面不論 mouse 或 touch 都要 44px：規則必須獨立於 data-pointer，且排在 mouse 規則之後

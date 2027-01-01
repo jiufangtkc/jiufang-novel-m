@@ -28,7 +28,7 @@
   background: transparent;
   color: var(--accent);
   font: inherit;
-  font-size: 12px;
+  font-size: calc(12px * var(--ui-font-scale, 100) / 100);
   line-height: 1.4;
   text-align: left;
   white-space: normal;
@@ -52,7 +52,7 @@
 .editor .topbar .save-header-time {
   box-sizing: border-box;
   color: var(--muted);
-  font-size: 12px;
+  font-size: calc(12px * var(--ui-font-scale, 100) / 100);
   line-height: 1.4;
   white-space: normal;
   overflow-wrap: anywhere;

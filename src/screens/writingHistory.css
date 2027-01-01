@@ -37,12 +37,12 @@
   justify-content: space-between;
   gap: 8px;
 }
-.writing-range { margin: 6px 0; font-size: 14px; }
-.writing-range button { width: 44px; font-size: 26px; }
+.writing-range { margin: 6px 0; font-size: calc(14px * var(--ui-font-scale, 100) / 100); }
+.writing-range button { width: 44px; font-size: calc(26px * var(--ui-font-scale, 100) / 100); }
 .writing-chart, .writing-details { padding: 14px; }
 .writing-chart .writing-line { flex-wrap: wrap; }
-.writing-history h2 { margin: 0; font-size: 17px; }
-.writing-chart .writing-switch { font-size: 13px; }
+.writing-history h2 { margin: 0; font-size: calc(17px * var(--ui-font-scale, 100) / 100); }
+.writing-chart .writing-switch { font-size: calc(13px * var(--ui-font-scale, 100) / 100); }
 .writing-bars {
   display: flex;
   margin: 16px -10px 0;
@@ -62,7 +62,7 @@
   width: 54%;
   border-radius: 5px 5px 0 0;
 }
-.writing-bars small { font-size: clamp(10px, 2.85vw, 14px); line-height: 24px; overflow-wrap: anywhere; }
+.writing-bars small { font-size: clamp(calc(10px * var(--ui-font-scale, 100) / 100), calc(2.85vw * var(--ui-font-scale, 100) / 100), calc(14px * var(--ui-font-scale, 100) / 100)); line-height: 1.4; overflow-wrap: anywhere; }
 .writing-bars small:last-child { line-height: 28px; }
 .writing-history .writing-total {
   background: var(--panel);
@@ -71,7 +71,7 @@
   align-items: center;
   padding: 10px;
   gap: 6px;
-  font-size: 14px;
+  font-size: calc(14px * var(--ui-font-scale, 100) / 100);
   text-align: right;
   overflow-wrap: anywhere;
 }
@@ -87,8 +87,8 @@
   border-radius: 8px;
 }
 .writing-days button[aria-expanded="true"] { background: var(--accent-soft); }
-.writing-details { font-size: 15px; overflow-wrap: anywhere; }
-.writing-details h3 { font-size: 16px; border-top: 1px solid var(--border); padding-top: 14px; }
+.writing-details { font-size: calc(15px * var(--ui-font-scale, 100) / 100); overflow-wrap: anywhere; }
+.writing-details h3 { font-size: calc(16px * var(--ui-font-scale, 100) / 100); border-top: 1px solid var(--border); padding-top: 14px; }
 .writing-details b { flex-shrink: 0; color: var(--accent); }
 .writing-details .writing-line { margin-bottom: 8px; }
 .wide-days {

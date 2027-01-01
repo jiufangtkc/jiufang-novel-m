@@ -108,16 +108,20 @@ html[data-layout="wide"] .tree-search-tabs {
 
 .tree-search-tab {
   flex: 1;
+  min-width: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
   min-height: 44px;
+  padding: 4px 6px;
   border: 0;
   border-radius: 8px;
   background: transparent;
   color: var(--muted);
-  font-size: 14px;
+  font-size: calc(14px * var(--ui-font-scale, 100) / 100);
+  text-align: center;
+  line-height: 1.2;
 }
 
 .tree-search-tab[aria-selected="true"] {
@@ -200,13 +204,13 @@ html[data-layout="phone-landscape"] .write-layout.is-searching .editor-pane {
 .book-search-header h2 {
   flex: 1;
   margin: 0;
-  font-size: 18px;
+  font-size: calc(18px * var(--ui-font-scale, 100) / 100);
   font-weight: 700;
 }
 
 .book-search-panel.is-right .book-search-header h2 {
   padding-left: 8px;
-  font-size: 16px;
+  font-size: calc(16px * var(--ui-font-scale, 100) / 100);
 }
 
 .book-search-top {
@@ -247,7 +251,7 @@ html[data-layout="phone-landscape"] .write-layout.is-searching .editor-pane {
   outline: none;
   background: transparent;
   color: var(--text);
-  font-size: 16px;
+  font-size: max(16px, calc(16px * var(--ui-font-scale, 100) / 100));
 }
 
 .book-search-field input::-webkit-search-cancel-button {
@@ -256,7 +260,7 @@ html[data-layout="phone-landscape"] .write-layout.is-searching .editor-pane {
 
 .book-search-field-label {
   flex-shrink: 0;
-  font-size: 13px;
+  font-size: calc(13px * var(--ui-font-scale, 100) / 100);
   color: var(--muted);
 }
 
@@ -297,7 +301,7 @@ html[data-layout="phone-landscape"] .write-layout.is-searching .editor-pane {
   border-radius: 22px;
   background: transparent;
   color: var(--text);
-  font-size: 14px;
+  font-size: calc(14px * var(--ui-font-scale, 100) / 100);
   white-space: nowrap;
 }
 
@@ -310,7 +314,7 @@ html[data-layout="phone-landscape"] .write-layout.is-searching .editor-pane {
 .book-search-summary {
   margin-left: auto;
   color: var(--muted);
-  font-size: 13px;
+  font-size: calc(13px * var(--ui-font-scale, 100) / 100);
   white-space: nowrap;
 }
 
@@ -325,7 +329,7 @@ html[data-layout="phone-landscape"] .write-layout.is-searching .editor-pane {
   border-radius: 8px;
   background: color-mix(in srgb, var(--warning) 10%, transparent);
   color: var(--warning);
-  font-size: 13px;
+  font-size: calc(13px * var(--ui-font-scale, 100) / 100);
   line-height: 1.4;
 }
 
@@ -343,7 +347,7 @@ html[data-layout="phone-landscape"] .write-layout.is-searching .editor-pane {
   border-radius: 10px;
   background: var(--accent-soft);
   color: var(--text);
-  font-size: 13px;
+  font-size: calc(13px * var(--ui-font-scale, 100) / 100);
 }
 
 .book-search-undo-bar > svg {
@@ -369,7 +373,7 @@ html[data-layout="phone-landscape"] .write-layout.is-searching .editor-pane {
   border-radius: 8px;
   background: transparent;
   color: var(--accent);
-  font-size: 14px;
+  font-size: calc(14px * var(--ui-font-scale, 100) / 100);
   font-weight: 600;
   white-space: nowrap;
   flex-shrink: 0;
@@ -389,7 +393,7 @@ html[data-layout="phone-landscape"] .write-layout.is-searching .editor-pane {
   margin: 0;
   padding: 16px;
   color: var(--muted);
-  font-size: 14px;
+  font-size: calc(14px * var(--ui-font-scale, 100) / 100);
 }
 
 .book-search-group {
@@ -403,7 +407,7 @@ html[data-layout="phone-landscape"] .write-layout.is-searching .editor-pane {
   gap: 8px;
   margin: 0;
   padding: 10px 14px 4px;
-  font-size: 13px;
+  font-size: calc(13px * var(--ui-font-scale, 100) / 100);
   font-weight: 600;
   color: var(--muted);
 }
@@ -437,7 +441,7 @@ html[data-layout="phone-landscape"] .write-layout.is-searching .editor-pane {
   border-radius: 8px;
   background: transparent;
   color: var(--text);
-  font-size: 14px;
+  font-size: calc(14px * var(--ui-font-scale, 100) / 100);
   line-height: 1.6;
   text-align: left;
   word-break: break-word;
@@ -468,7 +472,7 @@ button.book-search-hit:hover {
   border-radius: 8px;
   background: var(--panel);
   color: var(--text);
-  font-size: 13px;
+  font-size: calc(13px * var(--ui-font-scale, 100) / 100);
   white-space: nowrap;
 }
 
@@ -492,7 +496,7 @@ button.book-search-hit:hover {
   flex-shrink: 0;
   padding: 0 10px;
   color: var(--success);
-  font-size: 12px;
+  font-size: calc(12px * var(--ui-font-scale, 100) / 100);
   white-space: nowrap;
 }
 
@@ -525,7 +529,7 @@ button.book-search-hit:hover {
   border: 1px solid var(--border);
   border-radius: 10px;
   background: var(--button-bg);
-  font-size: 14px;
+  font-size: calc(14px * var(--ui-font-scale, 100) / 100);
 }
 
 .book-search-done > span {
@@ -544,7 +548,7 @@ button.book-search-hit:hover {
   border-radius: 10px;
   background: var(--accent);
   color: var(--on-accent);
-  font-size: 16px;
+  font-size: calc(16px * var(--ui-font-scale, 100) / 100);
   font-weight: 700;
 }
 
@@ -577,7 +581,7 @@ button.book-search-hit:hover {
 }
 
 .book-search-confirm-total {
-  font-size: 17px;
+  font-size: calc(17px * var(--ui-font-scale, 100) / 100);
   font-weight: 700;
 }
 
@@ -586,7 +590,7 @@ button.book-search-hit:hover {
   padding: 0 0 0 4px;
   list-style: none;
   color: var(--muted);
-  font-size: 14px;
+  font-size: calc(14px * var(--ui-font-scale, 100) / 100);
 }
 
 .book-search-confirm-list li {
@@ -665,7 +669,7 @@ html[data-layout="phone-portrait"] .search-thumb-nav {
 }
 
 .search-thumb-count {
-  font-size: 16px;
+  font-size: calc(16px * var(--ui-font-scale, 100) / 100);
   font-weight: 600;
   white-space: nowrap;
 }
@@ -673,7 +677,7 @@ html[data-layout="phone-portrait"] .search-thumb-nav {
 .search-thumb-sub {
   overflow: hidden;
   color: var(--muted);
-  font-size: 12px;
+  font-size: calc(12px * var(--ui-font-scale, 100) / 100);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -696,13 +700,14 @@ html[data-layout="phone-portrait"] .search-thumb-nav {
 
 .search-thumb-back {
   min-width: 44px;
+  height: auto;
   min-height: 48px;
-  padding: 0 16px;
+  padding: 6px 12px;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--panel);
   color: var(--text);
-  font-size: 15px;
+  font-size: calc(15px * var(--ui-font-scale, 100) / 100);
   white-space: nowrap;
 }
 

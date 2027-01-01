@@ -333,7 +333,7 @@ describe('WO-130／WO-131 乙段：頁首標示 CSS、清除提醒視窗與繁�
     expect(rule).toContain('width: auto');
     expect(rule).toContain('border: 0');
     expect(rule).toContain('background: transparent');
-    expect(rule).toContain('font-size: 12px');
+    expect(rule).toContain('font-size: calc(12px * var(--ui-font-scale, 100) / 100)');
 
     const landscapeSlot = cssBlock(css, 'html[data-layout="phone-landscape"] .editor .topbar .save-header-slot');
     expect(landscapeSlot).toContain('order: 2');

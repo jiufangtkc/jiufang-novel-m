@@ -47,7 +47,7 @@ html[data-focus-mode="true"] .quick-idea-backdrop {
   gap: 6px;
   margin: 10px 0;
   color: var(--muted);
-  font-size: 13px;
+  font-size: calc(13px * var(--ui-font-scale, 100) / 100);
 }
 .quick-idea-field input,
 .quick-idea-field textarea {
@@ -57,7 +57,7 @@ html[data-focus-mode="true"] .quick-idea-backdrop {
   color: var(--text);
   padding: 10px 12px;
   font-family: inherit;
-  font-size: 16px;
+  font-size: max(16px, calc(16px * var(--ui-font-scale, 100) / 100));
   line-height: 1.6;
   box-sizing: border-box;
   width: 100%;
@@ -79,7 +79,7 @@ html[data-focus-mode="true"] .quick-idea-backdrop {
 .quick-idea-hint {
   margin: 4px 0 0;
   color: var(--muted);
-  font-size: 13px;
+  font-size: calc(13px * var(--ui-font-scale, 100) / 100);
   line-height: 1.5;
 }
 .quick-idea-message {
@@ -89,7 +89,7 @@ html[data-focus-mode="true"] .quick-idea-backdrop {
   border: 1px solid color-mix(in srgb, var(--accent) 65%, transparent);
   background: color-mix(in srgb, var(--accent) 10%, transparent);
   color: var(--text);
-  font-size: 14px;
+  font-size: calc(14px * var(--ui-font-scale, 100) / 100);
 }
 
 /* ---- 存好提示（版面位置沿用 .trash-corner-stack／.trash-corner-notice） ---- */
@@ -101,7 +101,7 @@ html[data-focus-mode="true"] .quick-idea-backdrop {
 .quick-idea-list-hint {
   margin: 8px 16px;
   color: var(--muted);
-  font-size: 14px;
+  font-size: calc(14px * var(--ui-font-scale, 100) / 100);
   line-height: 1.6;
 }
 .quick-idea-card-row {
@@ -122,7 +122,7 @@ html[data-focus-mode="true"] .quick-idea-backdrop {
   border-radius: 8px;
   background: transparent;
   color: var(--accent);
-  font-size: 15px;
+  font-size: calc(15px * var(--ui-font-scale, 100) / 100);
   font-weight: 700;
   cursor: pointer;
 }

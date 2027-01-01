@@ -394,7 +394,7 @@ describe('WO-148 原始碼層檢查', () => {
     expect(pane).toContain("event.key === 'Enter'");
     expect(pane).toContain('aria-label={outlineEditAria(title)}');
     expect(pane).toContain('visualViewport');
-    expect(css).toMatch(/\.outline-input \{[^}]*font-size: 16px;/);
+    expect(css).toMatch(/\.outline-input \{[^}]*font-size: max\(16px, calc\(16px \* var\(--ui-font-scale, 100\) \/ 100\)\);/);
   });
 
   it('樣式：只用主題變數，窄欄摘要最多兩行，章名可換兩行', () => {
