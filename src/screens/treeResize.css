@@ -1,0 +1,100 @@
+/* WO-184：寬版目錄自訂寬度與右邊線。只有寬版常駐目錄會掛上這些樣式。 */
+
+/* global.css 寬版目錄固定 280px 用了 !important，這裡要用更高的優先度蓋過去。 */
+html[data-layout="wide"] .write-layout .tree-pane.is-open[data-resizable] {
+  /* 預設值；實際寬度由行內樣式帶入 */
+  --tree-pane-width: 280px;
+  flex: 0 0 var(--tree-pane-width) !important;
+  width: var(--tree-pane-width) !important;
+  min-width: var(--tree-pane-width) !important;
+  max-width: var(--tree-pane-width) !important;
+  /* 讓給拖曳感應區的位置，目錄的捲軸與按鈕不會被蓋住 */
+  padding-right: 12px;
+}
+
+/* 目錄可縮到 200px：底部整理列、工具列與分頁放不下時換行，不能跑出目錄外 */
+html[data-layout="wide"] .write-layout .tree-pane[data-resizable] :is(.tree-search-tabs, .tree-tools, .organize-actions) {
+  flex-wrap: wrap;
+  gap: 4px;
+  padding-inline: 8px;
+}
+
+html[data-layout="wide"] .write-layout .tree-pane[data-resizable] .tree-search-tab {
+  gap: 4px;
+  padding-inline: 2px;
+}
+
+html[data-layout="wide"] .write-layout .tree-pane[data-resizable] .tree-tools .button {
+  min-width: 0;
+  padding-inline: 8px;
+}
+
+/* 不占版面寬度的定位點，緊貼在目錄邊線右側 */
+.tree-resize {
+  position: relative;
+  flex: 0 0 0;
+  width: 0;
+  z-index: 10;
+}
+
+/*
+ * 44px 感應區跨在邊線上：左 12px 落在目錄的右內距，右 32px 落在正文的左內距。
+ * 正文文字從左內距 32px 處開始（global.css 寬版 .editor-input），點行首、從行首滑動不會被攔走。
+ */
+.tree-resize-handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -12px;
+  width: 44px;
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+
+.tree-resize-handle::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  /* 對齊目錄的 1px 邊線 */
+  left: 11px;
+  width: 2px;
+  background: transparent;
+}
+
+.tree-resize-handle:hover::before,
+.tree-resize-handle:focus-visible::before,
+html.is-tree-resizing .tree-resize-handle::before {
+  background: var(--accent);
+}
+
+.tree-resize-handle:focus-visible {
+  outline: none;
+}
+
+/* 只有滑鼠（沒有任何觸控輸入）時：感應區 12px，從邊線往右；目錄不必留右內距 */
+@media (any-pointer: fine) and (not (any-pointer: coarse)) {
+  html[data-pointer="mouse"][data-layout="wide"] .write-layout .tree-pane.is-open[data-resizable] {
+    padding-right: 0;
+  }
+
+  html[data-pointer="mouse"] .tree-resize-handle {
+    left: -1px;
+    width: 12px;
+  }
+
+  html[data-pointer="mouse"] .tree-resize-handle::before {
+    left: 0;
+  }
+}
+
+html.is-tree-resizing,
+html.is-tree-resizing * {
+  cursor: col-resize !important;
+  user-select: none !important;
+  -webkit-user-select: none !important;
+}

@@ -133,7 +133,8 @@ describe('WO-101：三套主題色票（最終色票表 v1 第 2 節）', () => 
     // 全部 30 個介面樣式檔都納入檢查（不含字型；WO-142 新增 components/symbolBar.css，WO-110 新增 screens/welcomeTour.css，WO-122 新增 components/formatTools.css，WO-128 新增 screens/timelineScreen.css，WO-129 新增 components/whatsNewDialog.css，WO-130 新增 components/saveReminder.css，WO-138 新增 components/trashSheet.css，WO-140 新增 components/manuscriptVersionSheet.css，WO-144 新增 components/quickIdea.css，WO-146 新增 components/termAutocompleteBar.css，WO-149 新增 screens/overviewScreen.css，WO-159 新增 components/updateNotice.css，WO-167 新增 components/recoverSheet.css）
     // WO-173 新增 screens/editorUndo.css
     // WO-181 新增 screens/writingHistory.css
-    expect(CSS_FILES.length).toBe(30);
+    // WO-184 新增 screens/treeResize.css
+    expect(CSS_FILES.length).toBe(31);
     expect(CSS_FILES.some((f) => f.endsWith('/screens/writingHistory.css'))).toBe(true);
     expect(CSS_FILES.some((f) => f.endsWith('/styles/global.css'))).toBe(true);
     const rootOnly = new Map<string, string>();
