@@ -2950,7 +2950,7 @@ html.landscape-writing .focus-bottom-status {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  font-size: 14px;
+  font-size: calc(14px * var(--ui-font-scale, 100) / 100);
 }
 /* 橫拿左側浮動鈕疊在正文上，一句話故事左右留空，避免被目錄／看卡片鈕蓋住。 */
 html[data-layout="phone-landscape"] .book-logline-preview {
@@ -2966,7 +2966,8 @@ html[data-layout="phone-landscape"] .book-logline-preview {
 .book-logline-field .hint { margin: 0; }
 .book-logline-field textarea {
   font: inherit;
-  font-size: 16px;
+  /* 16px 以上，iPhone 才不會因為點進欄位而自動放大畫面。 */
+  font-size: max(16px, calc(16px * var(--ui-font-scale, 100) / 100));
   padding: 8px;
   border: 1px solid var(--border);
   border-radius: 8px;
