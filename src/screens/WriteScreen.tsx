@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
 import { ManuscriptNotFound } from '../components/ManuscriptNotFound';
 import { useNavigate, useParams } from 'react-router-dom';
 import { formatInteger } from '../domain/formatNumber';
@@ -147,6 +147,8 @@ import { BookTitleButton, InlineBookTitle, useBookRename } from './bookTitleUi';
 import { ChapterTree } from './ChapterTree';
 import { volumeStillExists } from './treeInlineAdd';
 import { EditorPane } from './EditorPane';
+import { TreeResizeHandle } from './TreeResizeHandle';
+import { useTreeSidebarWidth } from './useTreeSidebarWidth';
 import {
   RECOVER_LIST_TITLES,
   RecoverHub,
@@ -297,6 +299,7 @@ export function WriteScreen() {
   const searchInLeft = search.open && search.side === 'left';
 
   const showOrganize = organizing;
+  const treeWidth = useTreeSidebarWidth({ hasBody: Boolean(chapterId), cardEditing });
 
   // WO-148：左側目錄區塊停在「目錄」還是「大綱」。記在 sessionStorage，從正文返回時不會掉回錯誤的分頁。
   const [tabState, setTabState] = useState<{ projectId: string; tab: LeftTab }>(() => ({
@@ -1029,6 +1032,8 @@ export function WriteScreen() {
           .filter(Boolean)
           .join(' ')}
         data-testid="chapter-tree"
+        data-resizable={treeWidth.resizable || undefined}
+        style={treeWidth.resizable ? ({ '--tree-pane-width': `${treeWidth.width}px` } as CSSProperties) : undefined}
       >
         <header className="topbar">
           {showOrganize ? (
@@ -1275,6 +1280,7 @@ export function WriteScreen() {
           <p className="hint tree-desktop-hint">{treeDesktopHint()}</p>
         ) : null}
       </section>
+      {treeWidth.resizable ? <TreeResizeHandle {...treeWidth.handle} /> : null}
       <section
         className={['editor-pane', yieldClasses].filter(Boolean).join(' ')}
         data-testid="editor-pane"
