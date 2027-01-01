@@ -54,6 +54,8 @@ import { findNode, updateNode, type ChapterNode, type DemoProject } from '../dat
 import { flushLiveDraftNow, readLiveDraftFromEditor } from '../editor/liveDraft';
 import {
   CARDS_PANEL_ARIA,
+  LOGLINE_EMPTY,
+  LOGLINE_READ,
   CHAPTER_NOT_FOUND,
   CLOSE_CHAPTER_TREE_ARIA,
   OPEN_CHAPTER_TREE_ARIA,
@@ -535,6 +537,16 @@ export function WriteScreen() {
 
   if (!project) return <ManuscriptNotFound />;
   const book = project;
+  const storyButton = (
+    <button
+      type="button"
+      className="book-logline-preview"
+      aria-label={rename.logline ? LOGLINE_READ : LOGLINE_EMPTY}
+      onClick={() => rename.open(desktop ? 'center' : 'sheet')}
+    >
+      {rename.logline || LOGLINE_EMPTY}
+    </button>
+  );
 
   // WO-170：書內匯入的完成提示與「復原」。資料在 state.bookImportUndo（10 秒倒數不隨換畫面重算）。
   const importUndo = state.bookImportUndo && state.bookImportUndo.projectId === book.id ? state.bookImportUndo : null;
@@ -1022,7 +1034,7 @@ export function WriteScreen() {
           {showOrganize ? (
             <h1>{TREE_ORGANIZE}</h1>
           ) : rename.inline ? (
-            <InlineBookTitle title={book.title} onCommit={rename.finish} />
+            <InlineBookTitle key={book.id} logline={rename.logline} title={book.title} onCommit={rename.finish} />
           ) : (
             <BookTitleButton title={book.title} onClick={() => rename.open(desktop ? 'inline' : 'sheet')} />
           )}
@@ -1057,6 +1069,7 @@ export function WriteScreen() {
             </button>
           )}
         </header>
+        {treeVisible && !showOrganize && !rename.inline ? storyButton : null}
         {showOrganize ? null : (
           <div className="tree-search-tabs" role="tablist" aria-label={BOOK_SEARCH_TITLE} data-testid="tree-search-tabs">
             <button
@@ -1286,6 +1299,7 @@ export function WriteScreen() {
               back: backToHub,
               close: closeRecover,
             }}
+            storyPreview={!treeVisible ? storyButton : null}
           />
         ) : chapterId ? (
           <div className="editor-empty">

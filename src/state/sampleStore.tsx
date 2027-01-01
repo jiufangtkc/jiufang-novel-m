@@ -542,7 +542,7 @@ export type Action =
   | { type: 'record-project-save'; projectId: string; atMs: number }
   | { type: 'clear-dirty-after-file-save'; projectId: string; clearDirty: boolean }
   | { type: 'set-filename'; projectId: string; filename: string }
-  | { type: 'rename-book'; projectId: string; title: string; titleSavePending: BookFileMark['titleSavePending'] }
+  | { type: 'rename-book'; projectId: string; title: string; logline?: string; titleSavePending: BookFileMark['titleSavePending'] }
   | { type: 'defer-title-save'; projectId: string }
   | { type: 'note-title-in-file'; projectId: string }
   | { type: 'mark-book-meta-persisted'; projectId: string }
@@ -681,15 +681,9 @@ function mapProject(
   return projects.map((project) => (project.id === projectId ? updater(project) : project));
 }
 
-function retitleFileExtra(state: SampleState, projectId: string, title: string): SampleState['fileExtras'] {
-  const project = state.projects.find((item) => item.id === projectId);
-  const key = project?.dbKey;
-  if (!key || !state.fileExtras[key]) return state.fileExtras;
-  const extra = state.fileExtras[key];
-  return {
-    ...state.fileExtras,
-    [key]: { ...extra, info: { ...extra.info, title } },
-  };
+export function bookLogline(state: SampleState, project: DemoProject): string {
+  const extra = state.fileExtras[project.dbKey ?? project.id];
+  return extra ? (extra.info.logline ?? '') : (project.logline ?? '');
 }
 
 function savedProjects(store: KeyValueStore | null): DemoProject[] | null {
@@ -1565,7 +1559,7 @@ export function buildFileProjectInfo(state: SampleState, project: DemoProject): 
 
   return {
     title: project.title,
-    logline: '',
+    logline: project.logline ?? '',
     currentTheme: '',
     globalFontFamily: '',
     globalFontSize: 12,
@@ -1787,7 +1781,7 @@ export function buildPromotedFileExtras(
   return {
     info: {
       title: project.title,
-      logline: '',
+      logline: project.logline ?? '',
       currentTheme: '',
       globalFontFamily: '',
       globalFontSize: 12,
@@ -2079,17 +2073,28 @@ function reduceBase(state: SampleState, action: Action): SampleState {
           filename: action.filename,
         })),
       };
-    case 'rename-book':
+    case 'rename-book': {
+      const project = state.projects.find((item) => item.id === action.projectId);
+      if (!project) return state;
+      const key = project.dbKey ?? project.id;
+      const extra = state.fileExtras[key];
+      const titleChange = action.title === project.title ? {} : { title: action.title };
+      const storyChange = action.logline === undefined ? {} : { logline: action.logline };
       return {
         ...state,
-        projects: mapProject(state.projects, action.projectId, (project) => ({
-          ...project,
+        projects: mapProject(state.projects, action.projectId, (current) => ({
+          ...current,
+          ...(!extra ? storyChange : {}),
           title: action.title,
           titleSavePending: action.titleSavePending,
           updatedLabel: '剛剛',
         })),
-        fileExtras: retitleFileExtra(state, action.projectId, action.title),
+        fileExtras: extra ? {
+          ...state.fileExtras,
+          [key]: { ...extra, info: { ...extra.info, ...titleChange, ...storyChange } },
+        } : state.fileExtras,
       };
+    }
     case 'defer-title-save':
       return {
         ...state,
@@ -3094,7 +3099,7 @@ export interface SampleActions {
   /** WO-177：比對這份稿子開啟時的電腦原檔（只有電腦版呼叫；見 state/fileUpdateCheck.ts）。 */
   checkFileUpdate: (input: { projectId: string; mode: FileCheckMode; ui: FileCheckUi }) => Promise<FileCheckOutcome>;
   stashDraft: () => Promise<void>;
-  renameBook: (projectId: string, rawTitle: string) => {
+  renameBook: (projectId: string, rawTitle: string, logline: string) => {
     ok: boolean;
     unchanged: boolean;
     askSaveAs: boolean;
@@ -3102,7 +3107,6 @@ export interface SampleActions {
   };
   deferTitleSave: (projectId: string) => void;
   discardPreparedShare: (projectId: string) => void;
-  prepareShare: (projectId: string, title: string) => Promise<void>;
   saveProject: () => Promise<SaveOutcome | null>;
   saveProjectAs: () => Promise<SaveOutcome | null>;
   resumeAutoSave: () => Promise<'granted' | 'denied' | 'no-handle'>;
@@ -3292,6 +3296,24 @@ export async function manuscriptBytesOn(
     trashItems,
     chapterVersions,
   );
+}
+
+async function prepareRenameShare(state: SampleState, projectId: string) {
+  const project = state.projects.find((item) => item.id === projectId);
+  if (!project) return;
+  const generation = currentShareGeneration(projectId);
+  try {
+    const snap = await snapshotManuscript(state, project, false);
+    await browserSaveEnv().verify(snap.bytes);
+    rememberPreparedShare(projectId, {
+      key: snap.key,
+      filename: exportDbFilename(project.title),
+      bytes: snap.bytes,
+    }, generation);
+  } catch {
+    // 準備失敗就不要留下半套檔。世代已經往前時，不要把別人的預備檔清掉。
+    if (currentShareGeneration(projectId) === generation) dismissRenameSavePrompt(projectId);
+  }
 }
 
 async function snapshotManuscript(
@@ -7135,23 +7157,35 @@ export function SampleProvider({
         if (outcome === 'ok') dispatch({ type: 'toast', message: '已暫存' });
         else if (outcome === 'failed') dispatch({ type: 'toast', message: STASH_FAIL });
       },
-      renameBook: (projectId, rawTitle) => {
-        const project = state.projects.find((item) => item.id === projectId);
+      renameBook: (projectId, rawTitle, logline) => {
+        const current = stateRef.current;
+        const project = current.projects.find((item) => item.id === projectId);
         if (!project) {
           dispatch({ type: 'toast', message: BOOK_RENAME_FAIL });
           return { ok: false, unchanged: true, askSaveAs: false, title: '' };
         }
-        const next = bookAfterRename(project, rawTitle, canPickLocalFiles());
-        if (next.followUp.kind === 'unchanged') {
+        const next = rawTitle === project.title
+          ? { book: project, followUp: { kind: 'unchanged' } as const }
+          : bookAfterRename(project, rawTitle, canPickLocalFiles());
+        const storyChanged = logline !== bookLogline(current, project);
+        if (next.followUp.kind === 'unchanged' && !storyChanged) {
           return { ok: true, unchanged: true, askSaveAs: false, title: project.title };
         }
-        dispatch({
+        const edit: Action = {
           type: 'rename-book',
           projectId,
           title: next.book.title,
-          titleSavePending: next.followUp.pending,
-        });
+          titleSavePending: next.book.titleSavePending ?? null,
+          ...(storyChanged ? { logline } : {}),
+        };
+        dismissRenameSavePrompt(projectId);
+        dispatch(edit);
+        if (next.followUp.kind === 'unchanged') {
+          return { ok: true, unchanged: false, askSaveAs: false, title: project.title };
+        }
         if (next.followUp.askSaveAs) {
+          // 畫面還沒重新算過，先用同一筆修改準備分享檔。
+          void prepareRenameShare(stateRef.current, projectId);
           return { ok: true, unchanged: false, askSaveAs: true, title: next.followUp.title };
         }
         dispatch({ type: 'toast', message: BOOK_RENAMED_TOAST });
@@ -7160,23 +7194,6 @@ export function SampleProvider({
       deferTitleSave: (projectId) => dispatch({ type: 'defer-title-save', projectId }),
       discardPreparedShare: (projectId) => {
         dismissRenameSavePrompt(projectId);
-      },
-      prepareShare: async (projectId, title) => {
-        const project = state.projects.find((item) => item.id === projectId);
-        if (!project) return;
-        const generation = currentShareGeneration(projectId);
-        try {
-          const snap = await snapshotManuscript(state, { ...project, title }, false);
-          await browserSaveEnv().verify(snap.bytes);
-          rememberPreparedShare(projectId, {
-            key: snap.key,
-            filename: exportDbFilename(title),
-            bytes: snap.bytes,
-          }, generation);
-        } catch {
-          // 準備失敗就不要留下半套檔。世代已經往前時，不要把別人的預備檔清掉。
-          if (currentShareGeneration(projectId) === generation) dismissRenameSavePrompt(projectId);
-        }
       },
       saveProject: () =>
         runManualSaveProject({

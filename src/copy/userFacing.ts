@@ -223,6 +223,16 @@ export const BOOK_SAVE_HINT_EXPORT = '下次另存時，檔名也會換成新書
 export const BOOK_SAVE_HINT_RESAVE = '下次按「儲存專案」，會用新書名另存一份';
 export const BOOK_SECTION = '這份稿子';
 export const BOOK_TITLE_LABEL = '書名';
+export const BOOK_DETAILS = '書名與一句話故事';
+export const LOGLINE_LABEL = '一句話故事';
+export const LOGLINE_HINT = '用一句話寫出這本書在講什麼。';
+export const LOGLINE_EXAMPLE = '例如：一個郵差每天替已消失的城鎮送信';
+export const LOGLINE_EMPTY = '寫下這本書的一句話故事';
+export const LOGLINE_READ = '看這本書的一句話故事';
+export function loglineCount(length: number): string {
+  return `${length}／200 字，建議 200 字以內`;
+}
+
 export const BOOK_GOAL_LABEL = '寫作目標';
 export const SETTINGS_EDIT_GOAL_ARIA = '修改寫作目標';
 export const ASK_SAVE_AS_TITLE = '要不要現在另存？';

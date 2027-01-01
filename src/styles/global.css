@@ -567,7 +567,7 @@ a { color: var(--accent); }
   min-height: 0;
 }
 
-.editor-pane { display: none; flex: 1; }
+.editor-pane { display: none; flex: 1; flex-direction: column; }
 
 .write-layout.has-chapter .tree-pane { display: none; }
 .write-layout.has-chapter .editor-pane { display: flex; }
@@ -2900,6 +2900,53 @@ html.landscape-writing .focus-bottom-status {
   color: var(--muted);
   font-size: 12px;
   font-weight: 400;
+}
+.book-logline-preview {
+  flex: none;
+  width: 100%;
+  min-width: 0;
+  min-height: 32px;
+  padding: 4px 16px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 14px;
+}
+/* 橫拿左側浮動鈕疊在正文上，一句話故事左右留空，避免被目錄／看卡片鈕蓋住。 */
+html[data-layout="phone-landscape"] .book-logline-preview {
+  padding-left: 64px;
+  padding-right: 64px;
+}
+.book-logline-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 8px;
+}
+.book-logline-field .hint { margin: 0; }
+.book-logline-field textarea {
+  font: inherit;
+  font-size: 16px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+  background: var(--bg);
+  resize: vertical;
+}
+.rename-book-dialog, .rename-book-sheet, .inline-book-title {
+  max-height: 80dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.rename-book-dialog textarea, .rename-book-sheet textarea {
+  field-sizing: content;
+  min-height: 6em;
+  max-height: 40dvh;
 }
 .inline-book-title {
   flex: 1;
